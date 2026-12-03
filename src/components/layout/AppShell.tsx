@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   FolderKanban,
   GanttChart,
+  GitBranch,
   History,
   LayoutDashboard,
   Lock,
@@ -48,6 +49,7 @@ const MODULE_ICONS: Record<string, React.ComponentType<{ className?: string }>> 
   equipment: Cpu,
   'work-orders': Wrench,
   activities: CheckSquare,
+  workflow: GitBranch,
   history: History,
   users: Users,
   settings: Settings,
@@ -568,7 +570,7 @@ export const AppShell: React.FC = () => {
             <div className="mt-4 space-y-1">
               {visibleActiveModules
                 .filter((m) =>
-                  ['history', 'users', 'settings'].includes(m.id)
+                  ['workflow', 'history', 'users', 'settings'].includes(m.id)
                 )
                 .map((mod) => {
                   const Icon = MODULE_ICONS[mod.id] ?? Clock;

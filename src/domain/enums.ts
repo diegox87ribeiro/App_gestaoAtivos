@@ -137,6 +137,7 @@ export const ACTIVE_MODULES: readonly NavModuleDefinition[] = [
   { id: 'equipment', label: 'Equipamentos', path: '/equipment', enabled: true, permissionModule: 'equipment' },
   { id: 'work-orders', label: 'Ordens de trabalho', path: '/work-orders', enabled: true, permissionModule: 'workOrders' },
   { id: 'activities', label: 'Atividades', path: '/activities', enabled: true, permissionModule: 'activities' },
+  { id: 'workflow', label: 'Workflow', path: '/workflow', enabled: true, permissionModule: 'activities' },
   { id: 'history', label: 'Histórico', path: '/history', enabled: true, permissionModule: 'history' },
   { id: 'users', label: 'Usuários', path: '/users', enabled: true, permissionModule: 'users' },
   { id: 'settings', label: 'Configurações', path: '/settings', enabled: true, permissionModule: 'settings' },

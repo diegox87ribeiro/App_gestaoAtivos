@@ -17,6 +17,7 @@ import { UsersPage } from '../features/users/UsersPage';
 import { WorkOrderDetailPage } from '../features/work-orders/WorkOrderDetailPage';
 import { WorkOrderFormPage } from '../features/work-orders/WorkOrderFormPage';
 import { WorkOrderListPage } from '../features/work-orders/WorkOrderListPage';
+import { WorkflowPage } from '../features/workflow/WorkflowPage';
 import { useAuth } from './AuthContext';
 
 const RequirePermission: React.FC<{
@@ -109,6 +110,9 @@ export const AppRoutes: React.FC = () => {
             </RequirePermission>
           }
         />
+
+        {/* Workflow Operacional */}
+        <Route path="/workflow" element={<WorkflowPage />} />
 
         {/* Histórico */}
         <Route
