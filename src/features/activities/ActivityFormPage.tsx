@@ -4,6 +4,11 @@ import { ArrowLeft, Save } from 'lucide-react';
 import { ZodError } from 'zod';
 import { useAuth } from '../../app/AuthContext';
 import { EquipmentMultiSelect } from '../../components/shared/EquipmentMultiSelect';
+import type { OcrCapturePayload } from '../../components/shared/EquipmentOcrModal';
+import {
+  DraftPhotoPicker,
+  type DraftPhotoItem,
+} from '../../components/shared/PhotoGallerySection';
 import { CollapsibleSection } from '../../components/ui/CollapsibleSection';
 import { EmptyState, LoadingState } from '../../components/ui/EmptyState';
 import { useToast } from '../../components/ui/ToastProvider';
@@ -13,9 +18,11 @@ import {
   type ActivityStatus,
   type Priority,
 } from '../../domain/enums';
-import { canReopenCompletedActivity } from '../../domain/permissions';
+import { canReopenCompletedActivity, hasPermission } from '../../domain/permissions';
 import { fromInputDateValue, toInputDateValue } from '../../domain/rules';
+import type { Equipment } from '../../domain/types';
 import { activityService } from '../../services/ActivityService';
+import { attachmentService } from '../../services/AttachmentService';
 import {
   useEquipmentList,
   useUserDirectory,
@@ -52,6 +59,7 @@ export const ActivityFormPage: React.FC = () => {
   const [progress, setProgress] = useState(0);
   const [equipmentIds, setEquipmentIds] = useState<string[]>([]);
   const [reopenJustification, setReopenJustification] = useState('');
+  const [draftPhotos, setDraftPhotos] = useState<DraftPhotoItem[]>([]);
 
   useEffect(() => {
     if (!isEditing && !workOrderId && workOrders && workOrders.length > 0) {
@@ -123,6 +131,42 @@ export const ActivityFormPage: React.FC = () => {
 
   const isReopening = isEditing && originalStatus === 'Concluída' && status !== 'Concluída';
   const canReopen = canReopenCompletedActivity(session.role);
+  const canSaveEquipmentOcrPhoto = hasPermission(session.role, 'equipment', 'edit');
+
+  const handleOcrEquipmentSelected = async (
+    eq: Equipment,
+    capture: OcrCapturePayload | null,
+    savePhoto: boolean
+  ) => {
+    if (savePhoto && capture && canSaveEquipmentOcrPhoto) {
+      try {
+        await attachmentService.create(session, {
+          entityType: 'equipment',
+          recordId: eq.id,
+          category: 'equipment_ocr',
+          caption: `Apontamento OCR via atividade (${eq.code})`,
+          fileName: capture.image.fileName,
+          mimeType: capture.image.mimeType,
+          width: capture.image.width,
+          height: capture.image.height,
+          sizeBytes: capture.image.sizeBytes,
+          dataUrl: capture.image.dataUrl,
+          thumbnailUrl: capture.image.thumbnailUrl,
+          ocrText: capture.ocrText || null,
+          ocrConfidence: capture.ocrConfidence,
+        });
+        showToast(`Equipamento ${eq.code} vinculado e foto OCR salva.`, 'success');
+        return;
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Equipamento vinculado, mas não foi possível salvar a foto OCR.',
+          'error'
+        );
+        return;
+      }
+    }
+    showToast(`Equipamento ${eq.code} vinculado via leitura OCR.`, 'success');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,15 +189,43 @@ export const ActivityFormPage: React.FC = () => {
         justification: isReopening ? reopenJustification : null,
       };
 
-      if (isEditing && id) {
-        const updated = await activityService.update(session, id, payload);
-        showToast(`Atividade "${updated.title}" atualizada localmente.`, 'success');
-        navigate(`/activities/${updated.id}`);
-      } else {
-        const created = await activityService.create(session, payload);
-        showToast(`Atividade "${created.title}" criada localmente.`, 'success');
-        navigate(`/activities/${created.id}`);
+      const saved =
+        isEditing && id
+          ? await activityService.update(session, id, payload)
+          : await activityService.create(session, payload);
+
+      if (draftPhotos.length > 0) {
+        await attachmentService.createBatch(
+          session,
+          draftPhotos.map((draft) => ({
+            entityType: 'activities' as const,
+            recordId: saved.id,
+            category: draft.category,
+            caption: draft.caption,
+            fileName: draft.image.fileName,
+            mimeType: draft.image.mimeType,
+            width: draft.image.width,
+            height: draft.image.height,
+            sizeBytes: draft.image.sizeBytes,
+            dataUrl: draft.image.dataUrl,
+            thumbnailUrl: draft.image.thumbnailUrl,
+            ocrText: draft.ocrText,
+            ocrConfidence: draft.ocrConfidence,
+          }))
+        );
       }
+
+      const photoSuffix =
+        draftPhotos.length > 0
+          ? ` com ${draftPhotos.length} foto(s) anexada(s)`
+          : '';
+      showToast(
+        isEditing
+          ? `Atividade "${saved.title}" atualizada localmente${photoSuffix}.`
+          : `Atividade "${saved.title}" criada localmente${photoSuffix}.`,
+        'success'
+      );
+      navigate(`/activities/${saved.id}`);
     } catch (err) {
       if (err instanceof ZodError) {
         setError(err.issues[0]?.message ?? 'Verifique os campos preenchidos.');
@@ -451,13 +523,27 @@ export const ActivityFormPage: React.FC = () => {
 
         <CollapsibleSection
           title="Equipamentos vinculados (seleção múltipla)"
-          subtitle="Ao editar, apenas os vínculos adicionados ou removidos são gravados"
+          subtitle="Selecione manualmente ou aponte o equipamento pela foto da placa (OCR)"
           defaultOpen
         >
           <EquipmentMultiSelect
             equipmentList={equipmentList}
             selectedIds={equipmentIds}
             onChange={setEquipmentIds}
+            canSaveOcrPhoto={canSaveEquipmentOcrPhoto}
+            onOcrEquipmentSelected={handleOcrEquipmentSelected}
+          />
+        </CollapsibleSection>
+
+        <CollapsibleSection
+          title={`Fotos da atividade${draftPhotos.length > 0 ? ` (${draftPhotos.length} pendente(s))` : ''}`}
+          subtitle="Capture ou anexe evidências (Antes, Durante, Depois ou Evidência) para salvar junto com a atividade"
+          defaultOpen={draftPhotos.length > 0}
+        >
+          <DraftPhotoPicker
+            entityType="activities"
+            items={draftPhotos}
+            onChange={setDraftPhotos}
           />
         </CollapsibleSection>
 

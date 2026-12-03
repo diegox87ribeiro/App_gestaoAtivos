@@ -1,17 +1,26 @@
 import React, { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowUpDown, Plus, Search } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowUpDown, Camera, Plus, ScanText, Search } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import {
+  EquipmentOcrModal,
+  type OcrCapturePayload,
+} from '../../components/shared/EquipmentOcrModal';
 import { EmptyState, LoadingState } from '../../components/ui/EmptyState';
 import { EquipmentStatusText } from '../../components/ui/StatusDisplay';
+import { useToast } from '../../components/ui/ToastProvider';
 import { EQUIPMENT_STATUSES } from '../../domain/enums';
 import { hasPermission } from '../../domain/permissions';
-import { useEquipmentList } from '../../services/queries';
+import type { Equipment } from '../../domain/types';
+import { attachmentService } from '../../services/AttachmentService';
+import { useAttachmentCounts, useEquipmentList } from '../../services/queries';
 
 type SortKey = 'code' | 'name' | 'productionLine' | 'status';
 
 export const EquipmentListPage: React.FC = () => {
   const { session } = useAuth();
+  const navigate = useNavigate();
+  const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [search, setSearch] = useState(searchParams.get('q') ?? '');
@@ -20,8 +29,10 @@ export const EquipmentListPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState(searchParams.get('status') ?? '');
   const [sortKey, setSortKey] = useState<SortKey>('code');
   const [sortAsc, setSortAsc] = useState(true);
+  const [ocrOpen, setOcrOpen] = useState(false);
 
   const equipmentList = useEquipmentList(session);
+  const photoCounts = useAttachmentCounts(session, 'equipment');
 
   const lines = useMemo(
     () =>
@@ -73,6 +84,39 @@ export const EquipmentListPage: React.FC = () => {
   if (equipmentList === undefined) return <LoadingState label="Carregando equipamentos..." />;
 
   const canCreate = hasPermission(session.role, 'equipment', 'create');
+  const canEdit = hasPermission(session.role, 'equipment', 'edit');
+
+  const handleOcrPickEquipment = async (
+    eq: Equipment,
+    capture: OcrCapturePayload | null,
+    savePhoto: boolean
+  ) => {
+    if (savePhoto && capture && canEdit) {
+      await attachmentService.create(session, {
+        entityType: 'equipment',
+        recordId: eq.id,
+        category: 'equipment_ocr',
+        caption: `Apontamento OCR — ${eq.code}`,
+        fileName: capture.image.fileName,
+        mimeType: capture.image.mimeType,
+        width: capture.image.width,
+        height: capture.image.height,
+        sizeBytes: capture.image.sizeBytes,
+        dataUrl: capture.image.dataUrl,
+        thumbnailUrl: capture.image.thumbnailUrl,
+        ocrText: capture.ocrText,
+        ocrConfidence: capture.ocrConfidence,
+      });
+      showToast(`Equipamento ${eq.code} apontado e foto OCR salva.`, 'success');
+    } else {
+      showToast(`Equipamento ${eq.code} identificado via OCR.`, 'success');
+    }
+    navigate(`/equipment/${eq.id}`);
+  };
+
+  const handleCreateFromOcr = (capture: OcrCapturePayload) => {
+    navigate('/equipment/new', { state: { ocrPrefill: capture } });
+  };
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -101,15 +145,26 @@ export const EquipmentListPage: React.FC = () => {
           </p>
         </div>
 
-        {canCreate && (
-          <Link
-            to="/equipment/new"
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#0E5A6D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4A5B] whitespace-nowrap"
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setOcrOpen(true)}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#0E5A6D] bg-white px-4 py-2 text-sm font-semibold text-[#0E5A6D] hover:bg-[#E6F2F5] whitespace-nowrap"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Novo equipamento</span>
-          </Link>
-        )}
+            <ScanText className="h-4 w-4" aria-hidden="true" />
+            <span>Apontar por OCR</span>
+          </button>
+
+          {canCreate && (
+            <Link
+              to="/equipment/new"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#0E5A6D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4A5B] whitespace-nowrap"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Novo equipamento</span>
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* Barra de busca e filtros */}
@@ -276,6 +331,12 @@ export const EquipmentListPage: React.FC = () => {
                           · Demonstrativo
                         </span>
                       )}
+                      {(photoCounts[eq.id] ?? 0) > 0 && (
+                        <span className="ml-2 inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 tabular-nums">
+                          · <Camera className="h-3 w-3" aria-hidden="true" />
+                          {photoCounts[eq.id]}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">
                       {[eq.productionLine, eq.sector].filter(Boolean).join(' · ') || '—'}
@@ -320,12 +381,32 @@ export const EquipmentListPage: React.FC = () => {
                       <span>{eq.sector}</span>
                     </>
                   )}
+                  {(photoCounts[eq.id] ?? 0) > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 tabular-nums">
+                        <Camera className="h-3 w-3" aria-hidden="true" />
+                        {photoCounts[eq.id]} foto(s)
+                      </span>
+                    </>
+                  )}
                 </div>
               </Link>
             ))}
           </div>
         </>
       )}
+
+      <EquipmentOcrModal
+        open={ocrOpen}
+        onClose={() => setOcrOpen(false)}
+        mode="identify"
+        equipmentList={equipmentList}
+        canSavePhoto={canEdit}
+        canCreateEquipment={canCreate}
+        onPickEquipment={handleOcrPickEquipment}
+        onCreateNewFromOcr={handleCreateFromOcr}
+      />
     </div>
   );
 };

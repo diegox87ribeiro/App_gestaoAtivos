@@ -234,13 +234,31 @@ export class EquipmentService {
       throw new DomainRuleError('Equipamento não encontrado ou já excluído.');
     }
 
-    const activeLinks = await repositories.activityEquipment.listActiveByEquipment(
-      id,
-      this.database
-    );
+    const [activeLinks, activeAttachments] = await Promise.all([
+      repositories.activityEquipment.listActiveByEquipment(id, this.database),
+      repositories.attachments.listByRecord('equipment', id, this.database),
+    ]);
 
     const nowIso = new Date().toISOString();
     const batch: CommitChangeParams[] = [];
+
+    for (const att of activeAttachments) {
+      batch.push({
+        entity: 'attachments',
+        operation: 'delete',
+        before: att,
+        record: {
+          ...att,
+          deletedAt: nowIso,
+          deletedBy: session.userId,
+          updatedAt: nowIso,
+          updatedBy: session.userId,
+          version: att.version + 1,
+        },
+        userId: session.userId,
+        justification: `Remoção em cascata pela exclusão do equipamento ${current.code}: ${validJustification}`,
+      });
+    }
 
     for (const link of activeLinks) {
       batch.push({

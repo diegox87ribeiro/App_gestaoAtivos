@@ -2,6 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Edit3, Trash2 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import {
+  EquipmentOcrModal,
+  type OcrCapturePayload,
+} from '../../components/shared/EquipmentOcrModal';
+import { PhotoGallerySection } from '../../components/shared/PhotoGallerySection';
 import { EmptyState, LoadingState } from '../../components/ui/EmptyState';
 import { ConfirmDeleteModal } from '../../components/ui/Modal';
 import {
@@ -18,8 +23,13 @@ import {
   isActivityDueSoon,
   isActivityOverdue,
 } from '../../domain/rules';
+import { attachmentService } from '../../services/AttachmentService';
 import { equipmentService } from '../../services/EquipmentService';
-import { useEquipmentDetail, useUserDirectory } from '../../services/queries';
+import {
+  useAttachmentsByRecord,
+  useEquipmentDetail,
+  useUserDirectory,
+} from '../../services/queries';
 
 export const EquipmentDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -28,8 +38,10 @@ export const EquipmentDetailPage: React.FC = () => {
   const { showToast } = useToast();
 
   const detail = useEquipmentDetail(session, id);
+  const attachments = useAttachmentsByRecord(session, 'equipment', id);
   const users = useUserDirectory() ?? [];
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [ocrOpen, setOcrOpen] = useState(false);
 
   const userNameMap = useMemo(
     () => new Map(users.map((u) => [u.id, u.fullName])),
@@ -63,6 +75,25 @@ export const EquipmentDetailPage: React.FC = () => {
     await equipmentService.softDelete(session, equipment.id, justification);
     showToast(`Equipamento ${equipment.code} excluído logicamente.`, 'success');
     navigate('/equipment');
+  };
+
+  const handleSaveOcrPhoto = async (capture: OcrCapturePayload) => {
+    await attachmentService.create(session, {
+      entityType: 'equipment',
+      recordId: equipment.id,
+      category: 'equipment_ocr',
+      caption: `Leitura OCR — ${equipment.code}`,
+      fileName: capture.image.fileName,
+      mimeType: capture.image.mimeType,
+      width: capture.image.width,
+      height: capture.image.height,
+      sizeBytes: capture.image.sizeBytes,
+      dataUrl: capture.image.dataUrl,
+      thumbnailUrl: capture.image.thumbnailUrl,
+      ocrText: capture.ocrText,
+      ocrConfidence: capture.ocrConfidence,
+    });
+    showToast(`Foto OCR salva no equipamento ${equipment.code}.`, 'success');
   };
 
   return (
@@ -171,6 +202,17 @@ export const EquipmentDetailPage: React.FC = () => {
           </div>
         </dl>
       </section>
+
+      {/* Fotos e leituras OCR do equipamento */}
+      <PhotoGallerySection
+        session={session}
+        entityType="equipment"
+        recordId={equipment.id}
+        attachments={attachments}
+        canEdit={canEdit}
+        userNameMap={userNameMap}
+        onOpenOcr={canEdit ? () => setOcrOpen(true) : undefined}
+      />
 
       {/* OTs e Atividades relacionadas (navegáveis) */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -299,6 +341,15 @@ export const EquipmentDetailPage: React.FC = () => {
           </ul>
         )}
       </section>
+
+      <EquipmentOcrModal
+        open={ocrOpen}
+        onClose={() => setOcrOpen(false)}
+        mode="prefill"
+        onApplyPrefill={(capture) => {
+          void handleSaveOcrPhoto(capture);
+        }}
+      />
 
       <ConfirmDeleteModal
         open={deleteOpen}

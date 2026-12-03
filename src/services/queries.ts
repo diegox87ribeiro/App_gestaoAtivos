@@ -1,8 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { repositories } from '../data/repositories';
 import { syncProvider } from '../sync/LocalOnlySyncProvider';
-import type { LocalSession } from '../domain/types';
+import type { AttachmentEntityType, LocalSession } from '../domain/types';
 import { activityService } from './ActivityService';
+import { attachmentService } from './AttachmentService';
 import { auditService, type AuditFilter } from './AuditService';
 import {
   dashboardService,
@@ -88,6 +89,37 @@ export function useActivityDetail(session: LocalSession | null, id: string | und
   return useLiveQuery(
     () => (session && id ? activityService.getDetail(session, id) : null),
     [session?.userId, session?.role, id]
+  );
+}
+
+export function useAttachmentsByRecord(
+  session: LocalSession | null,
+  entityType: AttachmentEntityType,
+  recordId: string | undefined
+) {
+  return useLiveQuery(
+    () =>
+      session && recordId
+        ? attachmentService.listByRecord(session, entityType, recordId)
+        : [],
+    [session?.userId, session?.role, entityType, recordId],
+    []
+  );
+}
+
+const EMPTY_COUNTS: Record<string, number> = {};
+
+export function useAttachmentCounts(
+  session: LocalSession | null,
+  entityType: AttachmentEntityType
+): Record<string, number> {
+  return useLiveQuery<Record<string, number>, Record<string, number>>(
+    async () =>
+      session
+        ? attachmentService.getCountsByEntityType(session, entityType)
+        : EMPTY_COUNTS,
+    [session?.userId, session?.role, entityType],
+    EMPTY_COUNTS
   );
 }
 

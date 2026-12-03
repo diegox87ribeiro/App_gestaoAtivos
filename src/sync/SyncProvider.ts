@@ -21,6 +21,7 @@ export const SYNC_ENTITY_ORDER: Record<EntityType, number> = {
   activities: 2,
   subactivities: 3,
   activityEquipment: 3,
+  attachments: 4,
 };
 
 /**

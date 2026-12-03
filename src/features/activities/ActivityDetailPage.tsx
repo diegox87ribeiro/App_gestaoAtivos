@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Edit3, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { PhotoGallerySection } from '../../components/shared/PhotoGallerySection';
 import { EmptyState, LoadingState } from '../../components/ui/EmptyState';
 import { ConfirmDeleteModal, Modal } from '../../components/ui/Modal';
 import { ActivityStatusText, PriorityText } from '../../components/ui/StatusDisplay';
@@ -22,7 +23,11 @@ import {
 } from '../../domain/rules';
 import type { Subactivity } from '../../domain/types';
 import { activityService } from '../../services/ActivityService';
-import { useActivityDetail, useUserDirectory } from '../../services/queries';
+import {
+  useActivityDetail,
+  useAttachmentsByRecord,
+  useUserDirectory,
+} from '../../services/queries';
 
 export const ActivityDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -31,6 +36,7 @@ export const ActivityDetailPage: React.FC = () => {
   const { showToast } = useToast();
 
   const detail = useActivityDetail(session, id);
+  const attachments = useAttachmentsByRecord(session, 'activities', id) ?? [];
   const users = useUserDirectory() ?? [];
 
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -494,6 +500,16 @@ export const ActivityDetailPage: React.FC = () => {
         </section>
       </div>
 
+      {/* Registro fotográfico da atividade */}
+      <PhotoGallerySection
+        session={session}
+        entityType="activities"
+        recordId={activity.id}
+        attachments={attachments}
+        canEdit={canEdit}
+        userNameMap={userNameMap}
+      />
+
       {/* Histórico da atividade */}
       <section className="rounded-xl border border-slate-200 bg-white">
         <div className="border-b border-slate-200 px-5 py-3.5">
@@ -707,7 +723,7 @@ export const ActivityDetailPage: React.FC = () => {
       <ConfirmDeleteModal
         open={deleteOpen}
         title={`Excluir atividade`}
-        description={`A atividade "${activity.title}", suas subatividades e seus vínculos com equipamentos serão excluídos logicamente na mesma transação e permanecerão no Histórico.`}
+        description={`A atividade "${activity.title}", suas subatividades, fotos anexadas e seus vínculos com equipamentos serão excluídos logicamente na mesma transação e permanecerão no Histórico.`}
         affectedLabel="Subatividades que serão excluídas em cascata:"
         affectedItems={subactivities.map((s) => `${s.title} (${s.status})`)}
         onConfirm={handleConfirmDeleteActivity}

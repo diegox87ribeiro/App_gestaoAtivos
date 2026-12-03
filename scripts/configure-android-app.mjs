@@ -109,4 +109,24 @@ if (fs.existsSync(stylesXmlPath)) {
   }
 }
 
+// 4. Garante permissão de câmera no AndroidManifest.xml para captura de placas (OCR) e fotos de atividades
+const manifestXmlPath = path.join(androidDir, 'app', 'src', 'main', 'AndroidManifest.xml');
+if (fs.existsSync(manifestXmlPath)) {
+  let manifest = fs.readFileSync(manifestXmlPath, 'utf8');
+  const additions = [];
+  if (!manifest.includes('android.permission.CAMERA')) {
+    additions.push('    <uses-permission android:name="android.permission.CAMERA" />');
+  }
+  if (!manifest.includes('android.hardware.camera')) {
+    additions.push(
+      '    <uses-feature android:name="android.hardware.camera" android:required="false" />'
+    );
+  }
+  if (additions.length > 0 && manifest.includes('<application')) {
+    manifest = manifest.replace('<application', `${additions.join('\n')}\n\n    <application`);
+    fs.writeFileSync(manifestXmlPath, manifest, 'utf8');
+    console.log('Permissão de câmera adicionada ao AndroidManifest.xml.');
+  }
+}
+
 console.log('Configuração Android do IMS concluída com sucesso.');

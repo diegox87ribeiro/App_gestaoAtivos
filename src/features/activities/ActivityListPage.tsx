@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { Camera, Plus } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
 import { EmptyState, LoadingState } from '../../components/ui/EmptyState';
 import { ActivityStatusText, PriorityText } from '../../components/ui/StatusDisplay';
@@ -16,6 +16,7 @@ import { activityService } from '../../services/ActivityService';
 import {
   useActivitiesList,
   useActivityLinksList,
+  useAttachmentCounts,
   useEquipmentList,
   useUserDirectory,
   useWorkOrderList,
@@ -42,6 +43,7 @@ export const ActivityListPage: React.FC = () => {
   const equipmentList = useEquipmentList(session) ?? [];
   const links = useActivityLinksList(session) ?? [];
   const users = useUserDirectory() ?? [];
+  const photoCounts = useAttachmentCounts(session, 'activities') ?? {};
 
   const woMap = useMemo(() => new Map(workOrders.map((w) => [w.id, w])), [workOrders]);
   const userMap = useMemo(() => new Map(users.map((u) => [u.id, u.fullName])), [users]);
@@ -288,6 +290,7 @@ export const ActivityListPage: React.FC = () => {
                   const linkedEqCodes = (eqIdsByActivity.get(act.id) ?? [])
                     .map((eqId) => eqMap.get(eqId)?.code)
                     .filter((c): c is string => Boolean(c));
+                  const photoCount = photoCounts[act.id] ?? 0;
                   return (
                     <tr key={act.id} className="hover:bg-slate-50">
                       <td className="px-4 py-3">
@@ -298,9 +301,22 @@ export const ActivityListPage: React.FC = () => {
                           {act.title}
                         </Link>
                         {wo && (
-                          <p className="mt-0.5 font-mono text-xs text-slate-500">
-                            {wo.provisionalNumber} ·{' '}
+                          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-xs text-slate-500">
+                            <span>{wo.provisionalNumber}</span>
+                            <span aria-hidden="true">·</span>
                             <PriorityText priority={act.priority} />
+                            {photoCount > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span
+                                  className="inline-flex items-center gap-1 font-sans text-slate-600 tabular-nums"
+                                  title={`${photoCount} foto(s) registrada(s)`}
+                                >
+                                  <Camera className="h-3 w-3" aria-hidden="true" />
+                                  {photoCount}
+                                </span>
+                              </>
+                            )}
                           </p>
                         )}
                       </td>
@@ -337,6 +353,7 @@ export const ActivityListPage: React.FC = () => {
               const linkedEqCodes = (eqIdsByActivity.get(act.id) ?? [])
                 .map((eqId) => eqMap.get(eqId)?.code)
                 .filter((c): c is string => Boolean(c));
+              const photoCount = photoCounts[act.id] ?? 0;
               return (
                 <div
                   key={act.id}
@@ -356,11 +373,24 @@ export const ActivityListPage: React.FC = () => {
                     <h2 className="mt-1 text-sm font-semibold text-slate-900">
                       {act.title}
                     </h2>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {userMap.get(act.responsibleId) ?? '—'} · Prazo:{' '}
-                      <span className="tabular-nums">
-                        {formatDateBR(act.plannedDeadline)}
+                    <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
+                      <span>{userMap.get(act.responsibleId) ?? '—'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        Prazo:{' '}
+                        <span className="tabular-nums">
+                          {formatDateBR(act.plannedDeadline)}
+                        </span>
                       </span>
+                      {photoCount > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1 text-slate-600 tabular-nums">
+                            <Camera className="h-3 w-3" aria-hidden="true" />
+                            {photoCount} foto(s)
+                          </span>
+                        </>
+                      )}
                     </p>
                     {linkedEqCodes.length > 0 && (
                       <p className="mt-1 font-mono text-xs text-slate-600">

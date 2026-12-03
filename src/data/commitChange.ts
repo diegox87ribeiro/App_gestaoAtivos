@@ -7,6 +7,7 @@ import type {
   AuditLog,
   BaseEntity,
   Equipment,
+  MediaAttachment,
   Subactivity,
   SyncQueueItem,
   User,
@@ -21,6 +22,7 @@ export type EntityRecordMap = {
   activities: Activity;
   subactivities: Subactivity;
   activityEquipment: ActivityEquipment;
+  attachments: MediaAttachment;
 };
 
 export interface CommitChangeParams<E extends EntityType = EntityType> {
@@ -63,7 +65,17 @@ function getEntityTable<E extends EntityType>(
       return database.subactivities as unknown as Table<EntityRecordMap[E], string>;
     case 'activityEquipment':
       return database.activityEquipment as unknown as Table<EntityRecordMap[E], string>;
+    case 'attachments':
+      return database.attachments as unknown as Table<EntityRecordMap[E], string>;
   }
+}
+
+function sanitizeAttachmentForLog(att: MediaAttachment): Record<string, unknown> {
+  const { dataUrl: _dataUrl, thumbnailUrl: _thumbUrl, ...meta } = att;
+  return {
+    ...meta,
+    hasImageData: Boolean(_dataUrl),
+  };
 }
 
 function serializeForAudit(entity: EntityType, value: BaseEntity | null): string | null {
@@ -71,12 +83,18 @@ function serializeForAudit(entity: EntityType, value: BaseEntity | null): string
   if (entity === 'users') {
     return JSON.stringify(sanitizeUserForAudit(value as User));
   }
+  if (entity === 'attachments') {
+    return JSON.stringify(sanitizeAttachmentForLog(value as MediaAttachment));
+  }
   return JSON.stringify(value);
 }
 
 function serializeForQueue(entity: EntityType, value: BaseEntity): string {
   if (entity === 'users') {
     return JSON.stringify(sanitizeUserForAudit(value as User));
+  }
+  if (entity === 'attachments') {
+    return JSON.stringify(sanitizeAttachmentForLog(value as MediaAttachment));
   }
   return JSON.stringify(value);
 }
@@ -120,6 +138,7 @@ export async function commitChangeBatch(
       database.activities,
       database.subactivities,
       database.activityEquipment,
+      database.attachments,
       database.auditLogs,
       database.syncQueue,
       database.settings,

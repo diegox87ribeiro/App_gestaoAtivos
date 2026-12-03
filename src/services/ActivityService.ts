@@ -422,13 +422,32 @@ export class ActivityService {
       throw new DomainRuleError('Atividade não encontrada ou já excluída.');
     }
 
-    const [subs, links] = await Promise.all([
+    const [subs, links, attachments] = await Promise.all([
       repositories.subactivities.listByActivity(id, this.database),
       repositories.activityEquipment.listActiveByActivity(id, this.database),
+      repositories.attachments.listByRecord('activities', id, this.database),
     ]);
 
     const nowIso = new Date().toISOString();
     const batch: CommitChangeParams[] = [];
+
+    for (const att of attachments) {
+      batch.push({
+        entity: 'attachments',
+        operation: 'delete',
+        before: att,
+        record: {
+          ...att,
+          deletedAt: nowIso,
+          deletedBy: session.userId,
+          updatedAt: nowIso,
+          updatedBy: session.userId,
+          version: att.version + 1,
+        },
+        userId: session.userId,
+        justification: `Cascata exclusão da atividade "${current.title}": ${validJustification}`,
+      });
+    }
 
     for (const link of links) {
       batch.push({

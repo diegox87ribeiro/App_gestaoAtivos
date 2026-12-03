@@ -296,10 +296,29 @@ export class WorkOrderService {
     let deletedLinks = 0;
 
     for (const act of activities) {
-      const [subs, links] = await Promise.all([
+      const [subs, links, actAttachments] = await Promise.all([
         repositories.subactivities.listByActivity(act.id, this.database),
         repositories.activityEquipment.listActiveByActivity(act.id, this.database),
+        repositories.attachments.listByRecord('activities', act.id, this.database),
       ]);
+
+      for (const att of actAttachments) {
+        batch.push({
+          entity: 'attachments',
+          operation: 'delete',
+          before: att,
+          record: {
+            ...att,
+            deletedAt: nowIso,
+            deletedBy: session.userId,
+            updatedAt: nowIso,
+            updatedBy: session.userId,
+            version: att.version + 1,
+          },
+          userId: session.userId,
+          justification: `Cascata exclusão da OT ${current.provisionalNumber}: ${validJustification}`,
+        });
+      }
 
       for (const link of links) {
         deletedLinks += 1;

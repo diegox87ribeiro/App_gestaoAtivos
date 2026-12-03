@@ -1,16 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Save } from 'lucide-react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, Save, ScanText } from 'lucide-react';
 import { ZodError } from 'zod';
 import { useAuth } from '../../app/AuthContext';
+import {
+  EquipmentOcrModal,
+  type OcrCapturePayload,
+} from '../../components/shared/EquipmentOcrModal';
+import {
+  DraftPhotoPicker,
+  type DraftPhotoItem,
+} from '../../components/shared/PhotoGallerySection';
 import { CollapsibleSection } from '../../components/ui/CollapsibleSection';
 import { LoadingState } from '../../components/ui/EmptyState';
 import { useToast } from '../../components/ui/ToastProvider';
 import { EQUIPMENT_STATUSES, type EquipmentStatus } from '../../domain/enums';
+import { attachmentService } from '../../services/AttachmentService';
 import { equipmentService } from '../../services/EquipmentService';
+
+interface EquipmentFormLocationState {
+  ocrPrefill?: OcrCapturePayload;
+}
 
 export const EquipmentFormPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
+  const locationState = useLocation().state as EquipmentFormLocationState | null;
   const isEditing = Boolean(id);
   const { session } = useAuth();
   const navigate = useNavigate();
@@ -19,6 +33,7 @@ export const EquipmentFormPage: React.FC = () => {
   const [loading, setLoading] = useState(isEditing);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ocrModalOpen, setOcrModalOpen] = useState(false);
 
   const [code, setCode] = useState('');
   const [tag, setTag] = useState('');
@@ -35,6 +50,68 @@ export const EquipmentFormPage: React.FC = () => {
   const [location, setLocation] = useState('');
   const [ipAddress, setIpAddress] = useState('');
   const [operatingSystem, setOperatingSystem] = useState('');
+  const [draftPhotos, setDraftPhotos] = useState<DraftPhotoItem[]>([]);
+
+  const applyOcrCapture = (capture: OcrCapturePayload) => {
+    const { parsed, image, ocrText, ocrConfidence } = capture;
+    const filledFields: string[] = [];
+
+    if (parsed.code) {
+      setCode(parsed.code);
+      filledFields.push('Código');
+    }
+    if (parsed.tag) {
+      setTag(parsed.tag);
+      filledFields.push('TAG');
+    }
+    if (parsed.name && !name.trim()) {
+      setName(parsed.name);
+      filledFields.push('Nome');
+    }
+    if (parsed.manufacturer) {
+      setManufacturer(parsed.manufacturer);
+      filledFields.push('Fabricante');
+    }
+    if (parsed.model) {
+      setModel(parsed.model);
+      filledFields.push('Modelo');
+    }
+    if (parsed.serialNumber) {
+      setSerialNumber(parsed.serialNumber);
+      filledFields.push('Série');
+    }
+    if (parsed.ipAddress) {
+      setIpAddress(parsed.ipAddress);
+      filledFields.push('IP');
+    }
+
+    setDraftPhotos((prev) => [
+      {
+        tempId: crypto.randomUUID(),
+        category: 'equipment_ocr',
+        caption: parsed.code ? `Placa OCR — ${parsed.code}` : 'Placa de identificação (OCR)',
+        image,
+        ocrText: ocrText || null,
+        ocrConfidence,
+      },
+      ...prev,
+    ]);
+
+    showToast(
+      filledFields.length > 0
+        ? `OCR aplicado (${filledFields.join(', ')}) e foto anexada.`
+        : 'Foto OCR anexada ao equipamento.',
+      'success'
+    );
+  };
+
+  useEffect(() => {
+    if (!isEditing && locationState?.ocrPrefill) {
+      applyOcrCapture(locationState.ocrPrefill);
+    }
+    // Executa apenas na entrada via navegação com estado OCR
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!isEditing || !id || !session) return;
@@ -98,15 +175,41 @@ export const EquipmentFormPage: React.FC = () => {
         operatingSystem,
         status,
       };
+      let savedEquipment;
       if (isEditing && id) {
-        const updated = await equipmentService.update(session, id, payload);
-        showToast(`Equipamento ${updated.code} atualizado localmente.`, 'success');
-        navigate(`/equipment/${updated.id}`);
+        savedEquipment = await equipmentService.update(session, id, payload);
       } else {
-        const created = await equipmentService.create(session, payload);
-        showToast(`Equipamento ${created.code} cadastrado localmente.`, 'success');
-        navigate(`/equipment/${created.id}`);
+        savedEquipment = await equipmentService.create(session, payload);
       }
+
+      if (draftPhotos.length > 0) {
+        await attachmentService.createBatch(
+          session,
+          draftPhotos.map((draft) => ({
+            entityType: 'equipment',
+            recordId: savedEquipment.id,
+            category: draft.category,
+            caption: draft.caption,
+            fileName: draft.image.fileName,
+            mimeType: draft.image.mimeType,
+            width: draft.image.width,
+            height: draft.image.height,
+            sizeBytes: draft.image.sizeBytes,
+            dataUrl: draft.image.dataUrl,
+            thumbnailUrl: draft.image.thumbnailUrl,
+            ocrText: draft.ocrText,
+            ocrConfidence: draft.ocrConfidence,
+          }))
+        );
+      }
+
+      showToast(
+        isEditing
+          ? `Equipamento ${savedEquipment.code} atualizado localmente.`
+          : `Equipamento ${savedEquipment.code} cadastrado localmente.`,
+        'success'
+      );
+      navigate(`/equipment/${savedEquipment.id}`);
     } catch (err) {
       if (err instanceof ZodError) {
         setError(err.issues[0]?.message ?? 'Verifique os campos preenchidos.');
@@ -120,22 +223,33 @@ export const EquipmentFormPage: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <div className="flex items-center gap-3">
-        <Link
-          to={isEditing && id ? `/equipment/${id}` : '/equipment'}
-          aria-label="Voltar"
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        </Link>
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">
-            {isEditing ? 'Editar equipamento' : 'Novo equipamento'}
-          </h1>
-          <p className="text-xs text-slate-500">
-            Cadastro técnico local (sem fotografias ou OCR na Etapa 1).
-          </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <Link
+            to={isEditing && id ? `/equipment/${id}` : '/equipment'}
+            aria-label="Voltar"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          </Link>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">
+              {isEditing ? 'Editar equipamento' : 'Novo equipamento'}
+            </h1>
+            <p className="text-xs text-slate-500">
+              Cadastro técnico local com leitura de placa por foto (OCR) e galeria offline.
+            </p>
+          </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setOcrModalOpen(true)}
+          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#0E5A6D] bg-white px-4 py-2 text-xs font-semibold text-[#0E5A6D] hover:bg-[#E6F2F5] whitespace-nowrap"
+        >
+          <ScanText className="h-4 w-4" aria-hidden="true" />
+          <span>Ler placa por foto (OCR)</span>
+        </button>
       </div>
 
       {error && (
@@ -359,6 +473,18 @@ export const EquipmentFormPage: React.FC = () => {
           </div>
         </CollapsibleSection>
 
+        <CollapsibleSection
+          title={`Fotos do equipamento e placas OCR (${draftPhotos.length} pendente${draftPhotos.length === 1 ? '' : 's'})`}
+          subtitle="Fotos capturadas aqui serão salvas localmente no equipamento ao confirmar"
+          defaultOpen={draftPhotos.length > 0}
+        >
+          <DraftPhotoPicker
+            entityType="equipment"
+            items={draftPhotos}
+            onChange={setDraftPhotos}
+          />
+        </CollapsibleSection>
+
         <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
           <Link
             to={isEditing && id ? `/equipment/${id}` : '/equipment'}
@@ -376,6 +502,13 @@ export const EquipmentFormPage: React.FC = () => {
           </button>
         </div>
       </form>
+
+      <EquipmentOcrModal
+        open={ocrModalOpen}
+        onClose={() => setOcrModalOpen(false)}
+        mode="prefill"
+        onApplyPrefill={applyOcrCapture}
+      />
     </div>
   );
 };

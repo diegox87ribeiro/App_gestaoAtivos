@@ -1,5 +1,5 @@
-export const APP_VERSION = '1.0.0-etapa1';
-export const LOCAL_SCHEMA_VERSION = 1;
+export const APP_VERSION = '1.1.0-ocr-fotos';
+export const LOCAL_SCHEMA_VERSION = 2;
 export const PBKDF2_ITERATIONS = 210_000;
 export const DEFAULT_SESSION_EXPIRATION_HOURS = 12;
 export const UPCOMING_DEADLINE_DAYS = 7;
@@ -71,6 +71,37 @@ export const ACTIVITY_STATUSES = [
 ] as const;
 export type ActivityStatus = (typeof ACTIVITY_STATUSES)[number];
 
+export const ATTACHMENT_CATEGORIES = [
+  'equipment_ocr',
+  'equipment_photo',
+  'activity_before',
+  'activity_during',
+  'activity_after',
+  'activity_evidence',
+] as const;
+export type AttachmentCategory = (typeof ATTACHMENT_CATEGORIES)[number];
+
+export const ATTACHMENT_CATEGORY_LABELS: Record<AttachmentCategory, string> = {
+  equipment_ocr: 'Placa / OCR',
+  equipment_photo: 'Foto do equipamento',
+  activity_before: 'Antes',
+  activity_during: 'Durante',
+  activity_after: 'Depois',
+  activity_evidence: 'Evidência',
+};
+
+export const ACTIVITY_PHOTO_CATEGORIES: readonly AttachmentCategory[] = [
+  'activity_before',
+  'activity_during',
+  'activity_after',
+  'activity_evidence',
+] as const;
+
+export const EQUIPMENT_PHOTO_CATEGORIES: readonly AttachmentCategory[] = [
+  'equipment_ocr',
+  'equipment_photo',
+] as const;
+
 export const SYNC_STATUSES = [
   'synced',
   'pending',
@@ -95,6 +126,7 @@ export const ENTITY_TYPES = [
   'activities',
   'subactivities',
   'activityEquipment',
+  'attachments',
 ] as const;
 export type EntityType = (typeof ENTITY_TYPES)[number];
 
@@ -105,6 +137,7 @@ export const ENTITY_LABELS: Record<EntityType, string> = {
   activities: 'Atividades',
   subactivities: 'Subatividades',
   activityEquipment: 'Vínculo Atividade-Equipamento',
+  attachments: 'Fotos e anexos',
 };
 
 export const OPERATION_LABELS: Record<AuditOperation, string> = {

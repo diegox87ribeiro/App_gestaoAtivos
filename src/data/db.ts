@@ -10,6 +10,7 @@ import type {
   AppSettings,
   AuditLog,
   Equipment,
+  MediaAttachment,
   Subactivity,
   SyncQueueItem,
   User,
@@ -23,12 +24,29 @@ export class IMSDatabase extends Dexie {
   activities!: Table<Activity, string>;
   subactivities!: Table<Subactivity, string>;
   activityEquipment!: Table<ActivityEquipment, string>;
+  attachments!: Table<MediaAttachment, string>;
   auditLogs!: Table<AuditLog, string>;
   syncQueue!: Table<SyncQueueItem, string>;
   settings!: Table<AppSettings, string>;
 
   constructor(name = 'IMS_Stage1_LocalDB') {
     super(name);
+    this.version(1).stores({
+      users: 'id, employeeId, email, role, status, deletedAt, isDemo',
+      equipment: 'id, code, tag, name, productionLine, sector, status, deletedAt, isDemo',
+      workOrders:
+        'id, provisionalNumber, status, priority, interventionType, requesterId, responsibleId, plannedStart, plannedEnd, deletedAt, isDemo',
+      activities:
+        'id, workOrderId, responsibleId, priority, status, plannedStart, plannedDeadline, deletedAt, isDemo',
+      subactivities:
+        'id, activityId, responsibleId, status, plannedDeadline, deletedAt, isDemo',
+      activityEquipment:
+        'id, activityId, equipmentId, [activityId+equipmentId], deletedAt, isDemo',
+      auditLogs: 'id, userId, timestamp, entity, recordId, operation, operationId',
+      syncQueue: 'operationId, entity, recordId, operation, createdAt, status, deviceId',
+      settings: 'key',
+    });
+
     this.version(LOCAL_SCHEMA_VERSION).stores({
       users: 'id, employeeId, email, role, status, deletedAt, isDemo',
       equipment: 'id, code, tag, name, productionLine, sector, status, deletedAt, isDemo',
@@ -40,6 +58,8 @@ export class IMSDatabase extends Dexie {
         'id, activityId, responsibleId, status, plannedDeadline, deletedAt, isDemo',
       activityEquipment:
         'id, activityId, equipmentId, [activityId+equipmentId], deletedAt, isDemo',
+      attachments:
+        'id, entityType, recordId, [entityType+recordId], category, deletedAt, isDemo',
       auditLogs: 'id, userId, timestamp, entity, recordId, operation, operationId',
       syncQueue: 'operationId, entity, recordId, operation, createdAt, status, deviceId',
       settings: 'key',

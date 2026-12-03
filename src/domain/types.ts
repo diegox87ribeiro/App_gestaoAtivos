@@ -1,5 +1,6 @@
 import type {
   ActivityStatus,
+  AttachmentCategory,
   AuditOperation,
   EntityType,
   EquipmentStatus,
@@ -99,6 +100,24 @@ export interface Subactivity extends BaseEntity {
 export interface ActivityEquipment extends BaseEntity {
   activityId: string;
   equipmentId: string;
+}
+
+export type AttachmentEntityType = 'equipment' | 'activities';
+
+export interface MediaAttachment extends BaseEntity {
+  entityType: AttachmentEntityType;
+  recordId: string;
+  category: AttachmentCategory;
+  caption: string;
+  fileName: string;
+  mimeType: string;
+  width: number;
+  height: number;
+  sizeBytes: number;
+  dataUrl: string;
+  thumbnailUrl: string;
+  ocrText: string | null;
+  ocrConfidence: number | null;
 }
 
 export interface AuditLog {

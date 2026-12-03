@@ -3,8 +3,10 @@ import type {
   Activity,
   ActivityEquipment,
   AppSettings,
+  AttachmentEntityType,
   AuditLog,
   Equipment,
+  MediaAttachment,
   Subactivity,
   SyncQueueItem,
   User,
@@ -114,6 +116,34 @@ export const repositories = {
         .equals(equipmentId)
         .filter((ae) => !ae.deletedAt)
         .toArray(),
+  },
+
+  attachments: {
+    listActive: (database: IMSDatabase = db): Promise<MediaAttachment[]> =>
+      database.attachments.filter((a) => !a.deletedAt).toArray(),
+    listByRecord: async (
+      entityType: AttachmentEntityType,
+      recordId: string,
+      database: IMSDatabase = db
+    ): Promise<MediaAttachment[]> => {
+      const items = await database.attachments
+        .where('[entityType+recordId]')
+        .equals([entityType, recordId])
+        .filter((a) => !a.deletedAt)
+        .toArray();
+      return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    },
+    listByEntityType: (
+      entityType: AttachmentEntityType,
+      database: IMSDatabase = db
+    ): Promise<MediaAttachment[]> =>
+      database.attachments
+        .where('entityType')
+        .equals(entityType)
+        .filter((a) => !a.deletedAt)
+        .toArray(),
+    getById: (id: string, database: IMSDatabase = db): Promise<MediaAttachment | undefined> =>
+      database.attachments.get(id),
   },
 
   auditLogs: {

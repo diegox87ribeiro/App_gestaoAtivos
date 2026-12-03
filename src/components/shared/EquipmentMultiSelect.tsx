@@ -1,6 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { CheckSquare, Search, Square, X } from 'lucide-react';
+import { CheckSquare, ScanText, Search, Square, X } from 'lucide-react';
 import type { Equipment } from '../../domain/types';
+import {
+  EquipmentOcrModal,
+  type OcrCapturePayload,
+} from './EquipmentOcrModal';
 
 interface EquipmentMultiSelectProps {
   equipmentList: Equipment[];
@@ -8,12 +12,18 @@ interface EquipmentMultiSelectProps {
   onChange: (nextIds: string[]) => void;
   disabled?: boolean;
   label?: string;
+  canSaveOcrPhoto?: boolean;
+  onOcrEquipmentSelected?: (
+    equipment: Equipment,
+    capture: OcrCapturePayload | null,
+    savePhoto: boolean
+  ) => void | Promise<void>;
 }
 
 /**
  * Componente reutilizável de seleção múltipla de equipamentos (Seção 7.4).
  * - Lista vertical com rolagem
- * - Pesquisa por código, TAG ou nome
+ * - Pesquisa por código, TAG ou nome + apontamento por foto (OCR)
  * - Filtros por linha de produção e por setor
  * - Seleção individual, selecionar todos (respeitando filtros ativos) e limpar seleção
  * - Contador de selecionados e chips removíveis
@@ -25,10 +35,13 @@ export const EquipmentMultiSelect: React.FC<EquipmentMultiSelectProps> = ({
   onChange,
   disabled = false,
   label = 'Equipamentos vinculados',
+  canSaveOcrPhoto = false,
+  onOcrEquipmentSelected,
 }) => {
   const [search, setSearch] = useState('');
   const [lineFilter, setLineFilter] = useState('');
   const [sectorFilter, setSectorFilter] = useState('');
+  const [ocrOpen, setOcrOpen] = useState(false);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
@@ -84,6 +97,19 @@ export const EquipmentMultiSelect: React.FC<EquipmentMultiSelectProps> = ({
     }
   };
 
+  const handleOcrPick = async (
+    eq: Equipment,
+    capture: OcrCapturePayload | null,
+    savePhoto: boolean
+  ) => {
+    if (!selectedSet.has(eq.id)) {
+      onChange([...selectedIds, eq.id]);
+    }
+    if (onOcrEquipmentSelected) {
+      await onOcrEquipmentSelected(eq, capture, savePhoto);
+    }
+  };
+
   const selectAllFiltered = () => {
     if (disabled) return;
     const merged = new Set(selectedIds);
@@ -102,12 +128,24 @@ export const EquipmentMultiSelect: React.FC<EquipmentMultiSelectProps> = ({
     <div className="space-y-3" data-testid="equipment-multi-select">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-medium text-slate-800">{label}</span>
-        <span
-          className="text-xs font-semibold text-[#0E5A6D] tabular-nums"
-          data-testid="equipment-selected-count"
-        >
-          {selectedIds.length} selecionado(s)
-        </span>
+        <div className="flex items-center gap-3">
+          {!disabled && equipmentList.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setOcrOpen(true)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#0E5A6D] bg-white px-3 py-1.5 text-xs font-semibold text-[#0E5A6D] hover:bg-[#E6F2F5] whitespace-nowrap"
+            >
+              <ScanText className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Apontar por foto (OCR)</span>
+            </button>
+          )}
+          <span
+            className="text-xs font-semibold text-[#0E5A6D] tabular-nums"
+            data-testid="equipment-selected-count"
+          >
+            {selectedIds.length} selecionado(s)
+          </span>
+        </div>
       </div>
 
       {/* Chips removíveis dos selecionados */}
@@ -279,6 +317,15 @@ export const EquipmentMultiSelect: React.FC<EquipmentMultiSelectProps> = ({
           })
         )}
       </div>
+
+      <EquipmentOcrModal
+        open={ocrOpen}
+        onClose={() => setOcrOpen(false)}
+        mode="select"
+        equipmentList={equipmentList}
+        canSavePhoto={canSaveOcrPhoto}
+        onPickEquipment={handleOcrPick}
+      />
     </div>
   );
 };
