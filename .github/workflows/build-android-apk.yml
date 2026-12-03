@@ -1,0 +1,152 @@
+name: Build Android APK (IMS Industrial)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Tipo de APK a gerar'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Compilar Web + Gerar APK Android
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Configurar Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar dependências
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Validar TypeScript (lint) e testes automatizados
+        run: |
+          npm run lint
+          npm test
+
+      - name: Compilar aplicativo web (Vite)
+        run: npm run build
+
+      - name: Preparar projeto Android (Capacitor)
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+          node scripts/configure-android-app.mjs
+
+      - name: Compilar APK Debug (pronto para instalação)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Compilar APK Release (quando solicitado ou em tag v*)
+        id: build_release
+        if: >-
+          inputs.build_type == 'release' ||
+          startsWith(github.ref, 'refs/tags/v')
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
+            ./gradlew assembleRelease \
+              -Pandroid.injected.signing.store.file="$PWD/app/release-keystore.jks" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD" \
+              --no-daemon
+            rm -f app/release-keystore.jks
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            ./gradlew assembleRelease --no-daemon
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Organizar arquivos APK para download
+        id: package_apk
+        run: |
+          mkdir -p release-apk
+          VERSION_TAG="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            VERSION_TAG="1.0.${GITHUB_RUN_NUMBER}"
+          fi
+
+          DEBUG_SRC="android/app/build/outputs/apk/debug/app-debug.apk"
+          if [ -f "$DEBUG_SRC" ]; then
+            cp "$DEBUG_SRC" "release-apk/IMS-Industrial-v${VERSION_TAG}-debug.apk"
+          fi
+
+          RELEASE_SIGNED="android/app/build/outputs/apk/release/app-release.apk"
+          RELEASE_UNSIGNED="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ -f "$RELEASE_SIGNED" ]; then
+            cp "$RELEASE_SIGNED" "release-apk/IMS-Industrial-v${VERSION_TAG}-release.apk"
+          elif [ -f "$RELEASE_UNSIGNED" ]; then
+            cp "$RELEASE_UNSIGNED" "release-apk/IMS-Industrial-v${VERSION_TAG}-release-unsigned.apk"
+          fi
+
+          ls -lh release-apk/
+          echo "version_tag=${VERSION_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Publicar APK como artefato para download
+        uses: actions/upload-artifact@v4
+        with:
+          name: IMS-Industrial-APK-v${{ steps.package_apk.outputs.version_tag }}
+          path: release-apk/*.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Criar GitHub Release com APK anexado (em tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-apk/*.apk
+          name: IMS Industrial ${{ github.ref_name }}
+          body: |
+            Compilação automática do **IMS — Industrial Management System** para Android.
+
+            - **APK Debug (`*-debug.apk`)**: pronto para instalar diretamente no celular Android (habilite *Instalar apps desconhecidos* se solicitado).
+            - **APK Release**: gerado automaticamente (assinado caso os segredos de keystore estejam configurados no repositório).
