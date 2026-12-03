@@ -4,16 +4,18 @@ import path from 'node:path';
 const rootDir = process.cwd();
 const androidDir = path.join(rootDir, 'android');
 const resDir = path.join(androidDir, 'app', 'src', 'main', 'res');
-const buildGradlePath = path.join(androidDir, 'app', 'build.gradle');
+const buildGradleGroovy = path.join(androidDir, 'app', 'build.gradle');
+const buildGradleKts = path.join(androidDir, 'app', 'build.gradle.kts');
 const stylesXmlPath = path.join(resDir, 'values', 'styles.xml');
 const colorsXmlPath = path.join(resDir, 'values', 'colors.xml');
+const launcherBgXmlPath = path.join(resDir, 'values', 'ic_launcher_background.xml');
 
 if (!fs.existsSync(androidDir)) {
   console.error('Diretório android/ não encontrado. Execute "npx cap add android" antes.');
   process.exit(1);
 }
 
-// 1. Atualiza versionCode e versionName no build.gradle usando GITHUB_RUN_NUMBER (se disponível)
+// 1. Atualiza versionCode e versionName no app/build.gradle (ou .kts) e garante compatibilidade AGP 9
 const runNumber = Number.parseInt(process.env.GITHUB_RUN_NUMBER ?? '1', 10);
 const versionCode = Number.isFinite(runNumber) && runNumber > 0 ? runNumber : 1;
 const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
@@ -24,12 +26,25 @@ const versionName = rawTag.startsWith('v')
     ? pkg.version
     : `1.0.${versionCode}`;
 
-if (fs.existsSync(buildGradlePath)) {
-  let gradle = fs.readFileSync(buildGradlePath, 'utf8');
-  gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
-  gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "${versionName}"`);
-  fs.writeFileSync(buildGradlePath, gradle, 'utf8');
-  console.log(`Android build.gradle atualizado: versionCode=${versionCode}, versionName="${versionName}"`);
+const activeBuildGradle = fs.existsSync(buildGradleGroovy)
+  ? buildGradleGroovy
+  : fs.existsSync(buildGradleKts)
+    ? buildGradleKts
+    : null;
+
+if (activeBuildGradle) {
+  let gradle = fs.readFileSync(activeBuildGradle, 'utf8');
+  if (activeBuildGradle.endsWith('.kts')) {
+    gradle = gradle.replace(/versionCode\s*=\s*\d+/, `versionCode = ${versionCode}`);
+    gradle = gradle.replace(/versionName\s*=\s*"[^"]+"/, `versionName = "${versionName}"`);
+  } else {
+    gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
+    gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "${versionName}"`);
+  }
+  // AGP 9 removeu proguard-android.txt; converte defensivamente para proguard-android-optimize.txt
+  gradle = gradle.replaceAll('proguard-android.txt', 'proguard-android-optimize.txt');
+  fs.writeFileSync(activeBuildGradle, gradle, 'utf8');
+  console.log(`Android ${path.basename(activeBuildGradle)} atualizado: versionCode=${versionCode}, versionName="${versionName}"`);
 }
 
 // 2. Aplica os ícones locais do IMS (public/pwa-512x512.png e public/pwa-192x192.png) nos diretórios mipmap
@@ -64,17 +79,23 @@ if (fs.existsSync(icon512) && fs.existsSync(resDir)) {
   console.log('Ícones IMS aplicados em android/app/src/main/res/mipmap-*.');
 }
 
-// 3. Configura cores de tema IMS (#0E5A6D) no Android
+// 3. Configura cores de tema IMS (#0E5A6D) sem duplicar ic_launcher_background.xml
 if (fs.existsSync(path.dirname(colorsXmlPath))) {
   const colorsXml = `<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="colorPrimary">#0E5A6D</color>
     <color name="colorPrimaryDark">#0B4A5B</color>
     <color name="colorAccent">#0E5A6D</color>
-    <color name="ic_launcher_background">#0E5A6D</color>
 </resources>
 `;
   fs.writeFileSync(colorsXmlPath, colorsXml, 'utf8');
+
+  const launcherBgXml = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#0E5A6D</color>
+</resources>
+`;
+  fs.writeFileSync(launcherBgXmlPath, launcherBgXml, 'utf8');
 }
 
 if (fs.existsSync(stylesXmlPath)) {

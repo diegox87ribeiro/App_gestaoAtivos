@@ -14,9 +14,9 @@
     "android:prepare": "npm run build && (test -d android || npx cap add android) && npx cap sync android && node scripts/configure-android-app.mjs"
   },
   "dependencies": {
-    "@capacitor/android": "7",
-    "@capacitor/cli": "7",
-    "@capacitor/core": "7",
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/cli": "^9.0.0",
+    "@capacitor/core": "^9.0.0",
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",

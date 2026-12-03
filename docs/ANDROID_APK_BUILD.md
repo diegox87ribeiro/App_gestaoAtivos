@@ -1,16 +1,16 @@
 # Build Automático de APK Debug via GitHub Actions
 
-O repositório utiliza **Capacitor** (`capacitor.config.json`) e o workflow **`.github/workflows/build-android-apk.yml`** (`Gerar APK Debug (IMS Industrial)`) rodando em `ubuntu-24.04` com Java 21, Android SDK nativo do runner e `gradle/actions/setup-gradle@v6`.
+O repositório utiliza **Capacitor 9** (`capacitor.config.json`) e o workflow **`.github/workflows/build-android-apk.yml`** (`Gerar APK Debug (IMS Industrial)`) rodando em `ubuntu-24.04` com **Node.js 24** (`actions/setup-node@v6`), **Java 21** (`actions/setup-java@v5`), Android SDK nativo do runner e **Gradle 9.8.2** (`gradle/actions/setup-gradle@v6`, compatível com o Android Gradle Plugin `9.4.1` do Capacitor 9).
 
 ## Etapas executadas automaticamente
 
 A cada `push` em `main`/`master`, envio de tag `v*` ou acionamento manual (**Run workflow**):
 
 1. Valida tipos (`npm run lint`) e executa a suíte de testes (`npm test`).
-2. Executa `npm run android:prepare` (compila `dist/` com Vite, gera/sincroniza `android/` via Capacitor com `androidScheme: "https"` e aplica ícones, tema `#0E5A6D` e `versionCode` sequencial).
+2. Executa `npm run android:prepare` (compila `dist/` com Vite 8, gera/sincroniza `android/` via Capacitor 9 com `androidScheme: "https"` e aplica ícones, tema `#0E5A6D` e `versionCode` sequencial).
 3. Restaura opcionalmente `debug.keystore` a partir de `debug.keystore.base64` (caso presente na raiz do repositório).
-4. Compila `./gradlew :app:assembleDebug --no-daemon` (usando o Gradle Wrapper compatível com o Android Gradle Plugin do Capacitor).
-5. Disponibiliza `android/app/build/outputs/apk/debug/app-debug.apk` no artefato **`ims-industrial-debug-apk`** por 30 dias (e anexa automaticamente na aba **Releases** ao enviar uma tag `v*`).
+4. Compila `gradle :app:assembleDebug --no-daemon` com Gradle 9.8.2 + AGP 9.4.1 (target/compile SDK 37, min SDK 26).
+5. Disponibiliza `android/app/build/outputs/apk/debug/app-debug.apk` no artefato **`ims-industrial-debug-apk`** (`actions/upload-artifact@v6`) por 30 dias e anexa automaticamente na aba **Releases** ao enviar uma tag `v*`.
 
 ## Como baixar o APK
 
