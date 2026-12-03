@@ -1,0 +1,6 @@
+{
+  "name": "IMS — Industrial Management System (Etapa 1)",
+  "description": "Plataforma PWA offline-first de gestão técnica industrial: equipamentos, ordens de trabalho, atividades, auditoria e fila local.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

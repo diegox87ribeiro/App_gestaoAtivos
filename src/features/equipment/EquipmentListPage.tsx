@@ -1,0 +1,331 @@
+import React, { useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowUpDown, Plus, Search } from 'lucide-react';
+import { useAuth } from '../../app/AuthContext';
+import { EmptyState, LoadingState } from '../../components/ui/EmptyState';
+import { EquipmentStatusText } from '../../components/ui/StatusDisplay';
+import { EQUIPMENT_STATUSES } from '../../domain/enums';
+import { hasPermission } from '../../domain/permissions';
+import { useEquipmentList } from '../../services/queries';
+
+type SortKey = 'code' | 'name' | 'productionLine' | 'status';
+
+export const EquipmentListPage: React.FC = () => {
+  const { session } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const [search, setSearch] = useState(searchParams.get('q') ?? '');
+  const [lineFilter, setLineFilter] = useState(searchParams.get('line') ?? '');
+  const [sectorFilter, setSectorFilter] = useState(searchParams.get('sector') ?? '');
+  const [statusFilter, setStatusFilter] = useState(searchParams.get('status') ?? '');
+  const [sortKey, setSortKey] = useState<SortKey>('code');
+  const [sortAsc, setSortAsc] = useState(true);
+
+  const equipmentList = useEquipmentList(session);
+
+  const lines = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          (equipmentList ?? [])
+            .map((e) => e.productionLine.trim())
+            .filter((v) => v.length > 0)
+        )
+      ).sort((a, b) => a.localeCompare(b, 'pt-BR')),
+    [equipmentList]
+  );
+
+  const sectors = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          (equipmentList ?? [])
+            .map((e) => e.sector.trim())
+            .filter((v) => v.length > 0)
+        )
+      ).sort((a, b) => a.localeCompare(b, 'pt-BR')),
+    [equipmentList]
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = (equipmentList ?? []).filter((e) => {
+      if (lineFilter && e.productionLine.trim() !== lineFilter) return false;
+      if (sectorFilter && e.sector.trim() !== sectorFilter) return false;
+      if (statusFilter && e.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        e.code.toLowerCase().includes(q) ||
+        e.tag.toLowerCase().includes(q) ||
+        e.name.toLowerCase().includes(q)
+      );
+    });
+
+    return [...list].sort((a, b) => {
+      const av = a[sortKey] ?? '';
+      const bv = b[sortKey] ?? '';
+      const cmp = av.localeCompare(bv, 'pt-BR');
+      return sortAsc ? cmp : -cmp;
+    });
+  }, [equipmentList, search, lineFilter, sectorFilter, statusFilter, sortKey, sortAsc]);
+
+  if (!session) return null;
+  if (equipmentList === undefined) return <LoadingState label="Carregando equipamentos..." />;
+
+  const canCreate = hasPermission(session.role, 'equipment', 'create');
+
+  const toggleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortAsc((prev) => !prev);
+    } else {
+      setSortKey(key);
+      setSortAsc(true);
+    }
+  };
+
+  const clearFilters = () => {
+    setSearch('');
+    setLineFilter('');
+    setSectorFilter('');
+    setStatusFilter('');
+    setSearchParams({});
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">Equipamentos</h1>
+          <p className="mt-0.5 text-sm text-slate-600 tabular-nums">
+            {filtered.length} equipamento(s) exibido(s) de {equipmentList.length} ativo(s).
+          </p>
+        </div>
+
+        {canCreate && (
+          <Link
+            to="/equipment/new"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#0E5A6D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4A5B] whitespace-nowrap"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Novo equipamento</span>
+          </Link>
+        )}
+      </div>
+
+      {/* Barra de busca e filtros */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="relative lg:col-span-2">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar por código, TAG ou nome"
+              aria-label="Buscar equipamento por código, TAG ou nome"
+              className="min-h-[44px] w-full rounded-lg border border-slate-300 py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-[#0E5A6D] focus:outline-none"
+            />
+          </div>
+
+          <select
+            value={lineFilter}
+            onChange={(e) => setLineFilter(e.target.value)}
+            aria-label="Filtrar por linha de produção"
+            className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0E5A6D] focus:outline-none"
+          >
+            <option value="">Todas as linhas</option>
+            {lines.map((l) => (
+              <option key={l} value={l}>
+                {l}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={sectorFilter}
+            onChange={(e) => setSectorFilter(e.target.value)}
+            aria-label="Filtrar por setor"
+            className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0E5A6D] focus:outline-none"
+          >
+            <option value="">Todos os setores</option>
+            {sectors.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Filtrar por status"
+            className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0E5A6D] focus:outline-none"
+          >
+            <option value="">Todos os status</option>
+            {EQUIPMENT_STATUSES.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {(search || lineFilter || sectorFilter || statusFilter) && (
+          <div className="mt-3 flex justify-end">
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="text-xs font-medium text-[#0E5A6D] hover:underline"
+            >
+              Limpar filtros
+            </button>
+          </div>
+        )}
+      </div>
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          title="Nenhum equipamento encontrado"
+          description={
+            equipmentList.length === 0
+              ? 'Cadastre equipamentos industriais para vinculá-los a atividades técnicas.'
+              : 'Ajuste os filtros ou a busca para localizar equipamentos.'
+          }
+          action={
+            canCreate && equipmentList.length === 0 ? (
+              <Link
+                to="/equipment/new"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0E5A6D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4A5B]"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>Cadastrar equipamento</span>
+              </Link>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          {/* Tabela Desktop */}
+          <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white md:block">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                <tr>
+                  <th className="px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('code')}
+                      className="inline-flex items-center gap-1 hover:text-slate-900"
+                    >
+                      Código <ArrowUpDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </th>
+                  <th className="px-4 py-3">TAG</th>
+                  <th className="px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('name')}
+                      className="inline-flex items-center gap-1 hover:text-slate-900"
+                    >
+                      Nome <ArrowUpDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </th>
+                  <th className="px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('productionLine')}
+                      className="inline-flex items-center gap-1 hover:text-slate-900"
+                    >
+                      Linha / Setor{' '}
+                      <ArrowUpDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </th>
+                  <th className="px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('status')}
+                      className="inline-flex items-center gap-1 hover:text-slate-900"
+                    >
+                      Status <ArrowUpDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.map((eq) => (
+                  <tr key={eq.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3 font-mono font-semibold text-[#0E5A6D]">
+                      <Link to={`/equipment/${eq.id}`} className="hover:underline">
+                        {eq.code}
+                      </Link>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-600">
+                      {eq.tag || '—'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <Link
+                        to={`/equipment/${eq.id}`}
+                        className="font-medium text-slate-900 hover:text-[#0E5A6D]"
+                      >
+                        {eq.name}
+                      </Link>
+                      {eq.isDemo && (
+                        <span className="ml-2 text-[11px] font-medium text-amber-700">
+                          · Demonstrativo
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-600">
+                      {[eq.productionLine, eq.sector].filter(Boolean).join(' · ') || '—'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <EquipmentStatusText status={eq.status} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Cards Mobile */}
+          <div className="space-y-3 md:hidden">
+            {filtered.map((eq) => (
+              <Link
+                key={eq.id}
+                to={`/equipment/${eq.id}`}
+                className="block rounded-xl border border-slate-200 bg-white p-4 active:bg-slate-50"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-mono text-sm font-bold text-[#0E5A6D]">{eq.code}</p>
+                    <h2 className="mt-0.5 text-sm font-semibold text-slate-900">
+                      {eq.name}
+                    </h2>
+                  </div>
+                  <EquipmentStatusText status={eq.status} />
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+                  {eq.tag && <span>TAG: {eq.tag}</span>}
+                  {eq.productionLine && (
+                    <>
+                      {eq.tag && <span aria-hidden="true">·</span>}
+                      <span>{eq.productionLine}</span>
+                    </>
+                  )}
+                  {eq.sector && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{eq.sector}</span>
+                    </>
+                  )}
+                </div>
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
