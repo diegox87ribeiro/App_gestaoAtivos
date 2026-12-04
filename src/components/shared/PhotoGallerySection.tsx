@@ -5,7 +5,7 @@ import {
   Image as ImageIcon,
   ImagePlus,
   Loader2,
-  ScanText,
+  ScanBarcode,
   Trash2,
   X,
 } from 'lucide-react';
@@ -157,7 +157,7 @@ export const PhotoGallerySection: React.FC<PhotoGallerySectionProps> = ({
   const sectionTitle =
     entityType === 'activities'
       ? `Fotos da atividade (${attachments.length})`
-      : `Fotos e placas OCR do equipamento (${attachments.length})`;
+      : `Fotos e etiquetas Code 128 do equipamento (${attachments.length})`;
 
   return (
     <section
@@ -314,8 +314,8 @@ export const PhotoGallerySection: React.FC<PhotoGallerySectionProps> = ({
                 onClick={onOpenOcr}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#0E5A6D]/40 bg-white px-4 py-2 text-xs font-semibold text-[#0E5A6D] hover:bg-[#E6F2F5] disabled:opacity-50 whitespace-nowrap"
               >
-                <ScanText className="h-4 w-4" aria-hidden="true" />
-                <span>Nova leitura OCR</span>
+                <ScanBarcode className="h-4 w-4" aria-hidden="true" />
+                <span>Ler etiqueta Code 128</span>
               </button>
             )}
           </div>
@@ -334,7 +334,7 @@ export const PhotoGallerySection: React.FC<PhotoGallerySectionProps> = ({
           <p className="mt-0.5 text-xs text-slate-500">
             {entityType === 'activities'
               ? 'Use os botões acima para registrar evidências fotográficas (Antes, Durante, Depois).'
-              : 'Anexe fotos do equipamento ou fotografe a placa de identificação para leitura OCR.'}
+              : 'Anexe fotos do equipamento ou leia o código de barras Code 128 da etiqueta.'}
           </p>
         </div>
       ) : (
@@ -381,7 +381,7 @@ export const PhotoGallerySection: React.FC<PhotoGallerySectionProps> = ({
 
                   {item.ocrText && (
                     <p className="mt-1 line-clamp-2 font-mono text-[11px] text-slate-600">
-                      OCR: {item.ocrText}
+                      Code 128: {item.ocrText}
                     </p>
                   )}
                 </div>
@@ -464,12 +464,7 @@ export const PhotoGallerySection: React.FC<PhotoGallerySectionProps> = ({
             {previewItem.ocrText && (
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                 <div className="flex items-center justify-between text-xs font-semibold text-slate-800">
-                  <span>Texto extraído via OCR</span>
-                  {previewItem.ocrConfidence !== null && (
-                    <span className="font-mono font-normal text-slate-500 tabular-nums">
-                      Confiança: {previewItem.ocrConfidence}%
-                    </span>
-                  )}
+                  <span>Código de barras lido (Code 128)</span>
                 </div>
                 <pre className="mt-1.5 whitespace-pre-wrap font-mono text-xs text-slate-700">
                   {previewItem.ocrText}

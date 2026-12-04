@@ -87,7 +87,7 @@ function renderScaledCanvas(
  * gerando imagem principal, miniatura e versão otimizada para OCR.
  */
 export async function processImageFile(file: File): Promise<ProcessedImageResult> {
-  if (!file.type.startsWith('image/')) {
+  if (file.type && !file.type.startsWith('image/') && file.type !== 'application/octet-stream') {
     throw new Error('Selecione um arquivo de imagem válido (JPG, PNG ou WebP).');
   }
 

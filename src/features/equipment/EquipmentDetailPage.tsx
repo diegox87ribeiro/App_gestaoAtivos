@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Edit3, Trash2 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { Code128Barcode } from '../../components/shared/Code128Barcode';
 import {
   EquipmentOcrModal,
   type OcrCapturePayload,
@@ -78,11 +79,12 @@ export const EquipmentDetailPage: React.FC = () => {
   };
 
   const handleSaveOcrPhoto = async (capture: OcrCapturePayload) => {
+    const codeVal = capture.barcodeValue ?? capture.ocrText;
     await attachmentService.create(session, {
       entityType: 'equipment',
       recordId: equipment.id,
       category: 'equipment_ocr',
-      caption: `Leitura OCR — ${equipment.code}`,
+      caption: codeVal ? `Etiqueta Code 128 — ${codeVal}` : `Etiqueta Code 128 — ${equipment.code}`,
       fileName: capture.image.fileName,
       mimeType: capture.image.mimeType,
       width: capture.image.width,
@@ -90,10 +92,10 @@ export const EquipmentDetailPage: React.FC = () => {
       sizeBytes: capture.image.sizeBytes,
       dataUrl: capture.image.dataUrl,
       thumbnailUrl: capture.image.thumbnailUrl,
-      ocrText: capture.ocrText,
+      ocrText: codeVal,
       ocrConfidence: capture.ocrConfidence,
     });
-    showToast(`Foto OCR salva no equipamento ${equipment.code}.`, 'success');
+    showToast(`Foto da etiqueta Code 128 salva no equipamento ${equipment.code}.`, 'success');
   };
 
   return (
@@ -201,6 +203,15 @@ export const EquipmentDetailPage: React.FC = () => {
             </dd>
           </div>
         </dl>
+
+        {(equipment.tag || equipment.code) && (
+          <div className="mt-5 border-t border-slate-100 pt-4">
+            <Code128Barcode
+              value={equipment.tag || equipment.code}
+              label={`${equipment.name}${equipment.sector ? ` · ${equipment.sector}` : ''}`}
+            />
+          </div>
+        )}
       </section>
 
       {/* Fotos e leituras OCR do equipamento */}

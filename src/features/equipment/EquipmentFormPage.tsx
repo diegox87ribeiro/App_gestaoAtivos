@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Save, ScanText } from 'lucide-react';
+import { ArrowLeft, Save, ScanBarcode } from 'lucide-react';
 import { ZodError } from 'zod';
 import { useAuth } from '../../app/AuthContext';
 import {
@@ -53,45 +53,26 @@ export const EquipmentFormPage: React.FC = () => {
   const [draftPhotos, setDraftPhotos] = useState<DraftPhotoItem[]>([]);
 
   const applyOcrCapture = (capture: OcrCapturePayload) => {
-    const { parsed, image, ocrText, ocrConfidence } = capture;
+    const { parsed, image, ocrText, ocrConfidence, barcodeValue } = capture;
+    const scannedValue = (barcodeValue ?? parsed.tag ?? parsed.code ?? ocrText ?? '').trim();
     const filledFields: string[] = [];
 
-    if (parsed.code) {
-      setCode(parsed.code);
-      filledFields.push('Código');
-    }
-    if (parsed.tag) {
-      setTag(parsed.tag);
+    if (scannedValue) {
+      setTag(scannedValue);
       filledFields.push('TAG');
-    }
-    if (parsed.name && !name.trim()) {
-      setName(parsed.name);
-      filledFields.push('Nome');
-    }
-    if (parsed.manufacturer) {
-      setManufacturer(parsed.manufacturer);
-      filledFields.push('Fabricante');
-    }
-    if (parsed.model) {
-      setModel(parsed.model);
-      filledFields.push('Modelo');
-    }
-    if (parsed.serialNumber) {
-      setSerialNumber(parsed.serialNumber);
-      filledFields.push('Série');
-    }
-    if (parsed.ipAddress) {
-      setIpAddress(parsed.ipAddress);
-      filledFields.push('IP');
+      if (!code.trim()) {
+        setCode(scannedValue);
+        filledFields.push('Código');
+      }
     }
 
     setDraftPhotos((prev) => [
       {
         tempId: crypto.randomUUID(),
         category: 'equipment_ocr',
-        caption: parsed.code ? `Placa OCR — ${parsed.code}` : 'Placa de identificação (OCR)',
+        caption: scannedValue ? `Etiqueta Code 128 — ${scannedValue}` : 'Etiqueta Code 128',
         image,
-        ocrText: ocrText || null,
+        ocrText: scannedValue || null,
         ocrConfidence,
       },
       ...prev,
@@ -99,8 +80,8 @@ export const EquipmentFormPage: React.FC = () => {
 
     showToast(
       filledFields.length > 0
-        ? `OCR aplicado (${filledFields.join(', ')}) e foto anexada.`
-        : 'Foto OCR anexada ao equipamento.',
+        ? `Código Code 128 aplicado (${filledFields.join(', ')}) e foto anexada.`
+        : 'Foto da etiqueta Code 128 anexada ao equipamento.',
       'success'
     );
   };
@@ -237,7 +218,7 @@ export const EquipmentFormPage: React.FC = () => {
               {isEditing ? 'Editar equipamento' : 'Novo equipamento'}
             </h1>
             <p className="text-xs text-slate-500">
-              Cadastro técnico local com leitura de placa por foto (OCR) e galeria offline.
+              Cadastro técnico local com leitura de etiqueta Code 128 e galeria offline.
             </p>
           </div>
         </div>
@@ -246,9 +227,10 @@ export const EquipmentFormPage: React.FC = () => {
           type="button"
           onClick={() => setOcrModalOpen(true)}
           className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#0E5A6D] bg-white px-4 py-2 text-xs font-semibold text-[#0E5A6D] hover:bg-[#E6F2F5] whitespace-nowrap"
+          data-testid="equipment-form-code128-btn"
         >
-          <ScanText className="h-4 w-4" aria-hidden="true" />
-          <span>Ler placa por foto (OCR)</span>
+          <ScanBarcode className="h-4 w-4" aria-hidden="true" />
+          <span>Ler TAG (Code 128)</span>
         </button>
       </div>
 
@@ -474,7 +456,7 @@ export const EquipmentFormPage: React.FC = () => {
         </CollapsibleSection>
 
         <CollapsibleSection
-          title={`Fotos do equipamento e placas OCR (${draftPhotos.length} pendente${draftPhotos.length === 1 ? '' : 's'})`}
+          title={`Fotos do equipamento e etiquetas Code 128 (${draftPhotos.length} pendente${draftPhotos.length === 1 ? '' : 's'})`}
           subtitle="Fotos capturadas aqui serão salvas localmente no equipamento ao confirmar"
           defaultOpen={draftPhotos.length > 0}
         >

@@ -82,7 +82,7 @@ export const ATTACHMENT_CATEGORIES = [
 export type AttachmentCategory = (typeof ATTACHMENT_CATEGORIES)[number];
 
 export const ATTACHMENT_CATEGORY_LABELS: Record<AttachmentCategory, string> = {
-  equipment_ocr: 'Placa / OCR',
+  equipment_ocr: 'Etiqueta Code 128',
   equipment_photo: 'Foto do equipamento',
   activity_before: 'Antes',
   activity_during: 'Durante',

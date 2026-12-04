@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowUpDown, Camera, Plus, ScanText, Search } from 'lucide-react';
+import { ArrowUpDown, Camera, Plus, ScanBarcode, Search } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
 import {
   EquipmentOcrModal,
@@ -96,7 +96,7 @@ export const EquipmentListPage: React.FC = () => {
         entityType: 'equipment',
         recordId: eq.id,
         category: 'equipment_ocr',
-        caption: `Apontamento OCR — ${eq.code}`,
+        caption: `Etiqueta Code 128 — ${eq.tag || eq.code}`,
         fileName: capture.image.fileName,
         mimeType: capture.image.mimeType,
         width: capture.image.width,
@@ -104,12 +104,12 @@ export const EquipmentListPage: React.FC = () => {
         sizeBytes: capture.image.sizeBytes,
         dataUrl: capture.image.dataUrl,
         thumbnailUrl: capture.image.thumbnailUrl,
-        ocrText: capture.ocrText,
+        ocrText: capture.barcodeValue ?? capture.ocrText,
         ocrConfidence: capture.ocrConfidence,
       });
-      showToast(`Equipamento ${eq.code} apontado e foto OCR salva.`, 'success');
+      showToast(`Equipamento ${eq.tag || eq.code} identificado via Code 128 e foto salva.`, 'success');
     } else {
-      showToast(`Equipamento ${eq.code} identificado via OCR.`, 'success');
+      showToast(`Equipamento ${eq.tag || eq.code} identificado via Code 128.`, 'success');
     }
     navigate(`/equipment/${eq.id}`);
   };
@@ -150,9 +150,10 @@ export const EquipmentListPage: React.FC = () => {
             type="button"
             onClick={() => setOcrOpen(true)}
             className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#0E5A6D] bg-white px-4 py-2 text-sm font-semibold text-[#0E5A6D] hover:bg-[#E6F2F5] whitespace-nowrap"
+            data-testid="equipment-list-code128-btn"
           >
-            <ScanText className="h-4 w-4" aria-hidden="true" />
-            <span>Apontar por OCR</span>
+            <ScanBarcode className="h-4 w-4" aria-hidden="true" />
+            <span>Ler TAG (Code 128)</span>
           </button>
 
           {canCreate && (

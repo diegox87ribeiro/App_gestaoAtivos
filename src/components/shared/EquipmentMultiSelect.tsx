@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckSquare, ScanText, Search, Square, X } from 'lucide-react';
+import { CheckSquare, ScanBarcode, Search, Square, X } from 'lucide-react';
 import type { Equipment } from '../../domain/types';
 import {
   EquipmentOcrModal,
@@ -135,8 +135,8 @@ export const EquipmentMultiSelect: React.FC<EquipmentMultiSelectProps> = ({
               onClick={() => setOcrOpen(true)}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#0E5A6D] bg-white px-3 py-1.5 text-xs font-semibold text-[#0E5A6D] hover:bg-[#E6F2F5] whitespace-nowrap"
             >
-              <ScanText className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Apontar por foto (OCR)</span>
+              <ScanBarcode className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Ler TAG (Code 128)</span>
             </button>
           )}
           <span
