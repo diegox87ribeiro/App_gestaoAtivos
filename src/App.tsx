@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import { AuthProviderContext, useAuth } from './app/AuthContext';
+import { CloudAuthProvider } from './app/CloudAuthContext';
 import { AppRoutes } from './app/router';
 import { LoadingState } from './components/ui/EmptyState';
 import { ToastProvider } from './components/ui/ToastProvider';
@@ -28,9 +29,11 @@ export default function App() {
   return (
     <BrowserRouter>
       <ToastProvider>
-        <AuthProviderContext>
-          <RootGate />
-        </AuthProviderContext>
+        <CloudAuthProvider>
+          <AuthProviderContext>
+            <RootGate />
+          </AuthProviderContext>
+        </CloudAuthProvider>
       </ToastProvider>
     </BrowserRouter>
   );

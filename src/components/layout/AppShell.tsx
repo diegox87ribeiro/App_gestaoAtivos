@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
+  Cloud,
   Code2,
   Cpu,
   Database,
@@ -31,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { useCloudAuth } from '../../app/CloudAuthContext';
 import { ACTIVE_MODULES, FUTURE_MODULES } from '../../domain/enums';
 import { hasPermission } from '../../domain/permissions';
 import type { GlobalSearchResult } from '../../domain/types';
@@ -64,6 +66,7 @@ const MODULE_ICONS: Record<string, React.ComponentType<{ className?: string }>> 
 
 export const AppShell: React.FC = () => {
   const { session, logout } = useAuth();
+  const { cloudUser, syncing } = useCloudAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const isOnline = useOnlineStatus();
@@ -456,13 +459,26 @@ export const AppShell: React.FC = () => {
                 type="button"
                 onClick={() => setQueueModalOpen(true)}
                 data-testid="pending-queue-button"
-                aria-label={`Fila local com ${pendingCount} operações pendentes`}
+                aria-label={
+                  syncing
+                    ? 'Sincronizando dados com a nuvem'
+                    : `Fila de sincronização com ${pendingCount} operações pendentes`
+                }
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 whitespace-nowrap"
               >
-                <Database className="h-3.5 w-3.5 shrink-0 text-[#0E5A6D]" aria-hidden="true" />
+                {syncing ? (
+                  <RefreshCw
+                    className="h-3.5 w-3.5 shrink-0 animate-spin text-[#0E5A6D]"
+                    aria-hidden="true"
+                  />
+                ) : cloudUser ? (
+                  <Cloud className="h-3.5 w-3.5 shrink-0 text-[#0E5A6D]" aria-hidden="true" />
+                ) : (
+                  <Database className="h-3.5 w-3.5 shrink-0 text-[#0E5A6D]" aria-hidden="true" />
+                )}
                 <span className="tabular-nums">{pendingCount}</span>
                 <span className="hidden sm:inline font-normal text-slate-600">
-                  pendente(s)
+                  {syncing ? 'sincronizando...' : 'pendente(s)'}
                 </span>
               </button>
 

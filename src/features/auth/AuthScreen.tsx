@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, ShieldCheck, Wifi, WifiOff } from 'lucide-react';
+import { AlertCircle, Cloud, ShieldCheck, Wifi, WifiOff } from 'lucide-react';
 import { ZodError } from 'zod';
 import { useAuth } from '../../app/AuthContext';
+import { useCloudAuth } from '../../app/CloudAuthContext';
 import { APP_VERSION } from '../../domain/enums';
 import { LOCAL_LOGIN_DISCLAIMER } from '../../services/AuthProvider';
 import { useOnlineStatus } from '../../sync/useOnlineStatus';
@@ -15,7 +16,9 @@ export const AuthScreen: React.FC = () => {
     expiredIdentifier,
     setupFirstAdmin,
     login,
+    refreshSession,
   } = useAuth();
+  const { signInWithGoogle, syncing } = useCloudAuth();
   const isOnline = useOnlineStatus();
 
   // First-run admin setup fields
@@ -82,6 +85,14 @@ export const AuthScreen: React.FC = () => {
       setError(extractError(err));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleRestoreFromCloud = async () => {
+    setError(null);
+    const summary = await signInWithGoogle();
+    if (summary) {
+      await refreshSession();
     }
   };
 
@@ -266,11 +277,30 @@ export const AuthScreen: React.FC = () => {
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || syncing}
               className="min-h-[46px] w-full rounded-lg bg-[#0E5A6D] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0B4A5B] disabled:opacity-50"
             >
               {submitting ? 'Gerando credencial local (PBKDF2)...' : 'Criar Administrador e entrar'}
             </button>
+
+            <div className="pt-2 border-t border-slate-200">
+              <p className="mb-2 text-center text-xs text-slate-500">
+                Já utiliza o IMS em outro dispositivo?
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleRestoreFromCloud()}
+                disabled={submitting || syncing || !isOnline}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+              >
+                <Cloud className="h-4 w-4 text-[#0E5A6D]" aria-hidden="true" />
+                <span>
+                  {syncing
+                    ? 'Restaurando dados da nuvem...'
+                    : 'Restaurar dados com conta Google'}
+                </span>
+              </button>
+            </div>
           </form>
         ) : (
           <form onSubmit={handleLoginSubmit} className="space-y-4">

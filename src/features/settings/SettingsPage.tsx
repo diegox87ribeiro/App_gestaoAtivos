@@ -1,14 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
+  Cloud,
+  CloudOff,
   Database,
   HardDrive,
-  Info,
+  LogOut,
   PlayCircle,
   RefreshCw,
   ShieldAlert,
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { useCloudAuth } from '../../app/CloudAuthContext';
 import { LoadingState } from '../../components/ui/EmptyState';
 import { useToast } from '../../components/ui/ToastProvider';
 import {
@@ -27,7 +31,7 @@ import {
   useHasActiveDemoData,
   usePendingSyncOperations,
 } from '../../services/queries';
-import { SYNC_DISABLED_MESSAGE } from '../../sync/LocalOnlySyncProvider';
+import { useOnlineStatus } from '../../sync/useOnlineStatus';
 
 function formatBytes(bytes: number | null): string {
   if (bytes === null || bytes === undefined) return 'Indisponível';
@@ -39,6 +43,16 @@ function formatBytes(bytes: number | null): string {
 
 export const SettingsPage: React.FC = () => {
   const { session } = useAuth();
+  const {
+    cloudUser,
+    syncing,
+    lastSyncedAt,
+    syncError,
+    signInWithGoogle,
+    signOutCloud,
+    syncNow,
+  } = useCloudAuth();
+  const isOnline = useOnlineStatus();
   const { showToast } = useToast();
   const settings = useAppSettings(session);
   const pendingOps = usePendingSyncOperations() ?? [];
@@ -150,9 +164,101 @@ export const SettingsPage: React.FC = () => {
       <div>
         <h1 className="text-xl font-bold tracking-tight text-slate-900">Configurações</h1>
         <p className="mt-0.5 text-sm text-slate-600">
-          Informações do dispositivo, armazenamento offline, dados demonstrativos e fila local.
+          Sincronização em nuvem, armazenamento offline, informações do dispositivo e fila local.
         </p>
       </div>
+
+      {/* Sincronização em nuvem (Conta Google) */}
+      <section
+        data-testid="cloud-sync-settings-card"
+        className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            {cloudUser ? (
+              <Cloud className="mt-0.5 h-5 w-5 shrink-0 text-[#0E5A6D]" aria-hidden="true" />
+            ) : (
+              <CloudOff className="mt-0.5 h-5 w-5 shrink-0 text-slate-500" aria-hidden="true" />
+            )}
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Sincronização em nuvem (Conta Google)
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-600">
+                {cloudUser
+                  ? 'Seus dados locais de equipamentos, OTs, atividades, fotos e histórico são sincronizados com segurança na nuvem.'
+                  : 'Conecte sua conta Google para manter backup em nuvem e sincronizar os dados entre dispositivos, preservando o funcionamento offline.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {cloudUser ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void syncNow(false)}
+                  disabled={syncing || !isOnline}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0E5A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#0B4A5B] disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{syncing ? 'Sincronizando...' : 'Sincronizar agora'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void signOutCloud()}
+                  disabled={syncing}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                  <span>Desconectar conta</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void signInWithGoogle()}
+                disabled={syncing || !isOnline}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0E5A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#0B4A5B] disabled:opacity-50"
+              >
+                <Cloud className="h-4 w-4" aria-hidden="true" />
+                <span>{syncing ? 'Conectando...' : 'Entrar com Google'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {cloudUser && (
+          <dl className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-xs text-slate-500">Conta conectada</dt>
+              <dd className="mt-0.5 font-medium text-slate-900">
+                {cloudUser.displayName}
+                {cloudUser.email ? ` (${cloudUser.email})` : ''}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-slate-500">Última sincronização</dt>
+              <dd className="mt-0.5 font-mono text-xs text-slate-700 tabular-nums">
+                {lastSyncedAt ? formatDateTimeBR(lastSyncedAt) : 'Aguardando sincronização'}
+              </dd>
+            </div>
+          </dl>
+        )}
+
+        {syncError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{syncError}</span>
+          </div>
+        )}
+      </section>
 
       {/* Aviso permanente de login local */}
       <div
@@ -165,8 +271,8 @@ export const SettingsPage: React.FC = () => {
           <p className="font-semibold">{LOCAL_LOGIN_DISCLAIMER}</p>
           <p className="mt-0.5 text-xs text-amber-900">
             A autenticação local identifica o operador e aplica a matriz de perfis no
-            dispositivo. Autenticação corporativa remota e sincronização serão integradas na
-            Etapa 3.
+            dispositivo mesmo sem internet. A conta Google acima realiza a sincronização dos
+            dados em nuvem.
           </p>
         </div>
       </div>
@@ -316,7 +422,7 @@ export const SettingsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Lista somente leitura das operações pendentes */}
+      {/* Lista de operações pendentes */}
       <section className="rounded-xl border border-slate-200 bg-white">
         <div className="flex flex-col gap-2 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -324,14 +430,26 @@ export const SettingsPage: React.FC = () => {
               <Database className="h-4 w-4 text-[#0E5A6D]" aria-hidden="true" />
               <span>Fila local de operações pendentes ({pendingOps.length})</span>
             </h2>
-            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-600">
-              <Info className="h-3.5 w-3.5 text-[#0E5A6D]" aria-hidden="true" />
-              <span>{SYNC_DISABLED_MESSAGE}</span>
+            <p className="mt-0.5 text-xs text-slate-600">
+              {cloudUser
+                ? 'Alterações feitas offline ficam enfileiradas aqui até a próxima sincronização em nuvem.'
+                : 'Conecte sua conta Google acima para enviar as alterações locais para a nuvem.'}
             </p>
           </div>
-          <span className="font-mono text-xs text-slate-500">
-            Status: não conectado (somente local)
-          </span>
+          {cloudUser && pendingOps.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void syncNow(false)}
+              disabled={syncing || !isOnline}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{syncing ? 'Sincronizando...' : 'Sincronizar fila'}</span>
+            </button>
+          )}
         </div>
 
         {pendingOps.length === 0 ? (
