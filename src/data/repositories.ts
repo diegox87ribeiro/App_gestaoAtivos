@@ -165,9 +165,56 @@ export const repositories = {
 
   syncQueue: {
     listPending: (database: IMSDatabase = db): Promise<SyncQueueItem[]> =>
-      database.syncQueue.orderBy('createdAt').toArray(),
+      database.syncQueue
+        .orderBy('createdAt')
+        .filter((item) => item.status !== 'synced')
+        .toArray(),
+    listAll: (database: IMSDatabase = db): Promise<SyncQueueItem[]> =>
+      database.syncQueue.orderBy('createdAt').reverse().toArray(),
     countPending: (database: IMSDatabase = db): Promise<number> =>
-      database.syncQueue.count(),
+      database.syncQueue.filter((item) => item.status !== 'synced').count(),
+  },
+
+  syncConflicts: {
+    listOpen: (database: IMSDatabase = db) =>
+      database.syncConflicts.where('status').equals('open').reverse().sortBy('detectedAt'),
+    listAll: (database: IMSDatabase = db) =>
+      database.syncConflicts.orderBy('detectedAt').reverse().toArray(),
+  },
+
+  teams: {
+    listActive: (database: IMSDatabase = db) =>
+      database.teams.filter((t) => !t.deletedAt).toArray(),
+    getById: (id: string, database: IMSDatabase = db) => database.teams.get(id),
+    listMembersActive: (database: IMSDatabase = db) =>
+      database.teamMembers.filter((m) => !m.deletedAt).toArray(),
+  },
+
+  customRoles: {
+    listActive: (database: IMSDatabase = db) =>
+      database.customRoles.filter((r) => !r.deletedAt).toArray(),
+  },
+
+  approvals: {
+    listWorkflowsActive: (database: IMSDatabase = db) =>
+      database.approvalWorkflows.filter((w) => !w.deletedAt).toArray(),
+    listInstancesActive: (database: IMSDatabase = db) =>
+      database.approvalInstances.filter((i) => !i.deletedAt).toArray(),
+    listDecisions: (database: IMSDatabase = db) =>
+      database.approvalDecisions.orderBy('decidedAt').reverse().toArray(),
+  },
+
+  notifications: {
+    listForUser: async (userId: string, database: IMSDatabase = db) => {
+      const items = await database.notifications
+        .filter((n) => n.userId === userId || n.userId === '*')
+        .toArray();
+      return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    },
+    countUnreadForUser: (userId: string, database: IMSDatabase = db) =>
+      database.notifications
+        .filter((n) => (n.userId === userId || n.userId === '*') && !n.readAt)
+        .count(),
   },
 
   demo: {

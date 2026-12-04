@@ -16,11 +16,17 @@ export interface SyncStatusSummary {
  */
 export const SYNC_ENTITY_ORDER: Record<EntityType, number> = {
   users: 1,
+  teams: 1,
+  customRoles: 1,
   equipment: 1,
   workOrders: 1,
+  teamMembers: 2,
+  workOrderEquipment: 2,
   activities: 2,
+  approvalWorkflows: 2,
   subactivities: 3,
   activityEquipment: 3,
+  approvalInstances: 3,
   attachments: 4,
 };
 

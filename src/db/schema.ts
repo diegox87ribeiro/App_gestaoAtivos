@@ -272,6 +272,259 @@ export const imsAuditLogs = pgTable(
   ]
 );
 
+export const imsTeams = pgTable(
+  'ims_teams',
+  {
+    ownerUid: text('owner_uid')
+      .notNull()
+      .references(() => users.uid, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    unit: text('unit').notNull().default(''),
+    sector: text('sector').notNull().default(''),
+    leaderId: text('leader_id'),
+    status: text('status').notNull().default('Ativo'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    createdBy: text('created_by').notNull(),
+    updatedBy: text('updated_by').notNull(),
+    version: integer('version').notNull().default(1),
+    deletedAt: text('deleted_at'),
+    deletedBy: text('deleted_by'),
+    deviceId: text('device_id').notNull(),
+    isDemo: boolean('is_demo').notNull().default(false),
+  },
+  (table) => [
+    primaryKey({ columns: [table.ownerUid, table.id] }),
+    index('idx_ims_teams_owner_code').on(table.ownerUid, table.code),
+  ]
+);
+
+export const imsTeamMembers = pgTable(
+  'ims_team_members',
+  {
+    ownerUid: text('owner_uid')
+      .notNull()
+      .references(() => users.uid, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
+    teamId: text('team_id').notNull(),
+    userId: text('user_id').notNull(),
+    roleInTeam: text('role_in_team').notNull().default('Membro'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    createdBy: text('created_by').notNull(),
+    updatedBy: text('updated_by').notNull(),
+    version: integer('version').notNull().default(1),
+    deletedAt: text('deleted_at'),
+    deletedBy: text('deleted_by'),
+    deviceId: text('device_id').notNull(),
+    isDemo: boolean('is_demo').notNull().default(false),
+  },
+  (table) => [
+    primaryKey({ columns: [table.ownerUid, table.id] }),
+    index('idx_ims_team_members_owner_team').on(table.ownerUid, table.teamId),
+    index('idx_ims_team_members_owner_user').on(table.ownerUid, table.userId),
+  ]
+);
+
+export const imsCustomRoles = pgTable(
+  'ims_custom_roles',
+  {
+    ownerUid: text('owner_uid')
+      .notNull()
+      .references(() => users.uid, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    scopeUnit: text('scope_unit').notNull().default('Todas'),
+    scopeSector: text('scope_sector').notNull().default('Todos'),
+    permissionsJson: text('permissions_json').notNull(),
+    isSystem: boolean('is_system').notNull().default(false),
+    status: text('status').notNull().default('Ativo'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    createdBy: text('created_by').notNull(),
+    updatedBy: text('updated_by').notNull(),
+    version: integer('version').notNull().default(1),
+    deletedAt: text('deleted_at'),
+    deletedBy: text('deleted_by'),
+    deviceId: text('device_id').notNull(),
+    isDemo: boolean('is_demo').notNull().default(false),
+  },
+  (table) => [
+    primaryKey({ columns: [table.ownerUid, table.id] }),
+    index('idx_ims_custom_roles_owner_name').on(table.ownerUid, table.name),
+  ]
+);
+
+export const imsWorkOrderEquipment = pgTable(
+  'ims_work_order_equipment',
+  {
+    ownerUid: text('owner_uid')
+      .notNull()
+      .references(() => users.uid, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
+    workOrderId: text('work_order_id').notNull(),
+    equipmentId: text('equipment_id').notNull(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    createdBy: text('created_by').notNull(),
+    updatedBy: text('updated_by').notNull(),
+    version: integer('version').notNull().default(1),
+    deletedAt: text('deleted_at'),
+    deletedBy: text('deleted_by'),
+    deviceId: text('device_id').notNull(),
+    isDemo: boolean('is_demo').notNull().default(false),
+  },
+  (table) => [
+    primaryKey({ columns: [table.ownerUid, table.id] }),
+    index('idx_ims_wo_eq_owner_wo').on(table.ownerUid, table.workOrderId),
+    index('idx_ims_wo_eq_owner_eq').on(table.ownerUid, table.equipmentId),
+  ]
+);
+
+export const imsApprovalWorkflows = pgTable(
+  'ims_approval_workflows',
+  {
+    ownerUid: text('owner_uid')
+      .notNull()
+      .references(() => users.uid, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
+    name: text('name').notNull(),
+    entityType: text('entity_type').notNull(),
+    operation: text('operation').notNull(),
+    approverRole: text('approver_role').notNull(),
+    approverUserId: text('approver_user_id'),
+    stepOrder: integer('step_order').notNull().default(1),
+    minValueLimit: integer('min_value_limit'),
+    conditionDescription: text('condition_description').notNull().default(''),
+    requireJustification: boolean('require_justification').notNull().default(true),
+    active: boolean('active').notNull().default(true),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    createdBy: text('created_by').notNull(),
+    updatedBy: text('updated_by').notNull(),
+    version: integer('version').notNull().default(1),
+    deletedAt: text('deleted_at'),
+    deletedBy: text('deleted_by'),
+    deviceId: text('device_id').notNull(),
+    isDemo: boolean('is_demo').notNull().default(false),
+  },
+  (table) => [
+    primaryKey({ columns: [table.ownerUid, table.id] }),
+    index('idx_ims_approval_wf_owner_entity').on(table.ownerUid, table.entityType),
+  ]
+);
+
+export const imsApprovalInstances = pgTable(
+  'ims_approval_instances',
+  {
+    ownerUid: text('owner_uid')
+      .notNull()
+      .references(() => users.uid, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
+    workflowId: text('workflow_id').notNull(),
+    entityType: text('entity_type').notNull(),
+    recordId: text('record_id').notNull(),
+    recordTitle: text('record_title').notNull(),
+    operation: text('operation').notNull(),
+    requestedBy: text('requested_by').notNull(),
+    requestedAt: text('requested_at').notNull(),
+    approverRole: text('approver_role').notNull(),
+    approverUserId: text('approver_user_id'),
+    status: text('status').notNull().default('Pendente'),
+    requestNotes: text('request_notes').notNull().default(''),
+    decidedAt: text('decided_at'),
+    decidedBy: text('decided_by'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    createdBy: text('created_by').notNull(),
+    updatedBy: text('updated_by').notNull(),
+    version: integer('version').notNull().default(1),
+    deletedAt: text('deleted_at'),
+    deletedBy: text('deleted_by'),
+    deviceId: text('device_id').notNull(),
+    isDemo: boolean('is_demo').notNull().default(false),
+  },
+  (table) => [
+    primaryKey({ columns: [table.ownerUid, table.id] }),
+    index('idx_ims_approval_inst_owner_status').on(table.ownerUid, table.status),
+    index('idx_ims_approval_inst_owner_rec').on(table.ownerUid, table.entityType, table.recordId),
+  ]
+);
+
+export const imsApprovalDecisions = pgTable(
+  'ims_approval_decisions',
+  {
+    ownerUid: text('owner_uid')
+      .notNull()
+      .references(() => users.uid, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
+    instanceId: text('instance_id').notNull(),
+    workflowId: text('workflow_id').notNull(),
+    decision: text('decision').notNull(),
+    decidedBy: text('decided_by').notNull(),
+    decidedAt: text('decided_at').notNull(),
+    justification: text('justification').notNull(),
+    deviceId: text('device_id').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.ownerUid, table.id] }),
+    index('idx_ims_approval_dec_owner_inst').on(table.ownerUid, table.instanceId),
+  ]
+);
+
+export const imsNotifications = pgTable(
+  'ims_notifications',
+  {
+    ownerUid: text('owner_uid')
+      .notNull()
+      .references(() => users.uid, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
+    userId: text('user_id').notNull(),
+    title: text('title').notNull(),
+    message: text('message').notNull(),
+    category: text('category').notNull(),
+    severity: text('severity').notNull().default('info'),
+    entityType: text('entity_type'),
+    recordId: text('record_id'),
+    actionPath: text('action_path'),
+    readAt: text('read_at'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.ownerUid, table.id] }),
+    index('idx_ims_notif_owner_user').on(table.ownerUid, table.userId),
+  ]
+);
+
+export const imsSyncOperations = pgTable(
+  'ims_sync_operations',
+  {
+    ownerUid: text('owner_uid')
+      .notNull()
+      .references(() => users.uid, { onDelete: 'cascade' }),
+    operationId: text('operation_id').notNull(),
+    entity: text('entity').notNull(),
+    recordId: text('record_id').notNull(),
+    operation: text('operation').notNull(),
+    baseVersion: integer('base_version').notNull().default(0),
+    appliedVersion: integer('applied_version').notNull().default(1),
+    deviceId: text('device_id').notNull(),
+    userId: text('user_id').notNull(),
+    status: text('status').notNull().default('applied'),
+    conflictReason: text('conflict_reason'),
+    createdAt: text('created_at').notNull(),
+    processedAt: text('processed_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.ownerUid, table.operationId] }),
+    index('idx_ims_sync_ops_owner_rec').on(table.ownerUid, table.entity, table.recordId),
+  ]
+);
+
 export const usersRelations = relations(users, ({ many }) => ({
   imsUsers: many(imsUsers),
   equipment: many(imsEquipment),
@@ -279,6 +532,15 @@ export const usersRelations = relations(users, ({ many }) => ({
   activities: many(imsActivities),
   subactivities: many(imsSubactivities),
   activityEquipment: many(imsActivityEquipment),
+  workOrderEquipment: many(imsWorkOrderEquipment),
   attachments: many(imsAttachments),
   auditLogs: many(imsAuditLogs),
+  teams: many(imsTeams),
+  teamMembers: many(imsTeamMembers),
+  customRoles: many(imsCustomRoles),
+  approvalWorkflows: many(imsApprovalWorkflows),
+  approvalInstances: many(imsApprovalInstances),
+  approvalDecisions: many(imsApprovalDecisions),
+  notifications: many(imsNotifications),
+  syncOperations: many(imsSyncOperations),
 }));

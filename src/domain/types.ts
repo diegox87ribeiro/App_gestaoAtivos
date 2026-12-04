@@ -1,11 +1,17 @@
 import type {
   ActivityStatus,
+  ApprovalDecisionType,
+  ApprovalEntityType,
+  ApprovalStatus,
   AttachmentCategory,
   AuditOperation,
   EntityType,
   EquipmentStatus,
   InterventionType,
+  NotificationCategory,
+  NotificationSeverity,
   Priority,
+  SyncQueueStatus,
   SyncStatus,
   UserRole,
   UserStatus,
@@ -41,6 +47,32 @@ export interface User extends BaseEntity {
 
 export type PublicUser = Omit<User, 'passwordHash' | 'passwordSalt' | 'iterations'>;
 
+export interface Team extends BaseEntity {
+  code: string;
+  name: string;
+  description: string;
+  unit: string;
+  sector: string;
+  leaderId: string | null;
+  status: UserStatus;
+}
+
+export interface TeamMember extends BaseEntity {
+  teamId: string;
+  userId: string;
+  roleInTeam: string;
+}
+
+export interface CustomRole extends BaseEntity {
+  name: string;
+  description: string;
+  scopeUnit: string;
+  scopeSector: string;
+  permissionsJson: string;
+  isSystem: boolean;
+  status: UserStatus;
+}
+
 export interface Equipment extends BaseEntity {
   code: string;
   tag: string;
@@ -71,6 +103,11 @@ export interface WorkOrder extends BaseEntity {
   plannedEnd: string | null;
   actualEnd: string | null;
   status: WorkOrderStatus;
+}
+
+export interface WorkOrderEquipment extends BaseEntity {
+  workOrderId: string;
+  equipmentId: string;
 }
 
 export interface Activity extends BaseEntity {
@@ -120,6 +157,78 @@ export interface MediaAttachment extends BaseEntity {
   ocrConfidence: number | null;
 }
 
+export interface ApprovalWorkflow extends BaseEntity {
+  name: string;
+  entityType: ApprovalEntityType;
+  operation: AuditOperation;
+  approverRole: UserRole;
+  approverUserId: string | null;
+  stepOrder: number;
+  minValueLimit: number | null;
+  conditionDescription: string;
+  requireJustification: boolean;
+  active: boolean;
+}
+
+export interface ApprovalInstance extends BaseEntity {
+  workflowId: string;
+  entityType: ApprovalEntityType;
+  recordId: string;
+  recordTitle: string;
+  operation: AuditOperation;
+  requestedBy: string;
+  requestedAt: string;
+  approverRole: UserRole;
+  approverUserId: string | null;
+  status: ApprovalStatus;
+  requestNotes: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
+}
+
+export interface ApprovalDecision {
+  id: string;
+  instanceId: string;
+  workflowId: string;
+  decision: ApprovalDecisionType;
+  decidedBy: string;
+  decidedAt: string;
+  justification: string;
+  deviceId: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  userId: string;
+  title: string;
+  message: string;
+  category: NotificationCategory;
+  severity: NotificationSeverity;
+  entityType: string | null;
+  recordId: string | null;
+  actionPath: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface SyncConflictRecord {
+  id: string;
+  operationId: string;
+  entity: EntityType;
+  recordId: string;
+  localVersion: number;
+  serverVersion: number;
+  localPayload: string;
+  serverPayload: string;
+  reason: string;
+  detectedAt: string;
+  status: 'open' | 'resolved';
+  resolution?: 'keep_server' | 'keep_local';
+  resolvedBy?: string | null;
+  resolvedAt?: string | null;
+  justification?: string | null;
+}
+
 export interface AuditLog {
   id: string;
   userId: string;
@@ -130,7 +239,7 @@ export interface AuditLog {
   before: string | null;
   after: string | null;
   justification: string | null;
-  origin: 'local';
+  origin: 'local' | 'cloud';
   operationId: string;
 }
 
@@ -144,8 +253,10 @@ export interface SyncQueueItem {
   userId: string;
   deviceId: string;
   createdAt: string;
-  status: 'pending';
+  status: SyncQueueStatus;
   attempts: number;
+  lastError?: string | null;
+  lastAttemptAt?: string | null;
 }
 
 export interface LocalSession {

@@ -13,6 +13,7 @@ import {
   type User as FirebaseUser,
 } from 'firebase/auth';
 import { useToast } from '../components/ui/ToastProvider';
+import { repositories } from '../data/repositories';
 import { firebaseAuth, googleAuthProvider } from '../lib/firebase';
 import { runFullCloudSync, type CloudSyncSummary } from '../sync/cloudSyncClient';
 import { useOnlineStatus } from '../sync/useOnlineStatus';
@@ -33,6 +34,7 @@ interface CloudAuthContextValue {
   signInWithGoogle: () => Promise<CloudSyncSummary | null>;
   signOutCloud: () => Promise<void>;
   syncNow: (silent?: boolean) => Promise<CloudSyncSummary | null>;
+  getIdToken: () => Promise<string> | null;
 }
 
 const CloudAuthContext = createContext<CloudAuthContextValue | null>(null);
@@ -58,19 +60,32 @@ export const CloudAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setSyncing(true);
       setSyncError(null);
       try {
+        const settings = await repositories.settings.get();
+        const actorUserId = settings.session?.userId;
         // Token obtido dinamicamente em memória — nunca salvo em localStorage
-        const summary = await runFullCloudSync(() => user.getIdToken());
+        const summary = await runFullCloudSync(
+          () => user.getIdToken(),
+          undefined,
+          actorUserId
+        );
         setLastSyncedAt(summary.syncedAt);
         if (!silent) {
-          const detailParts: string[] = [];
-          if (summary.pushedOperations > 0) {
-            detailParts.push(`${summary.pushedOperations} enviada(s)`);
+          if (summary.conflictsDetected > 0) {
+            showToast(
+              `Sincronização concluída com ${summary.conflictsDetected} conflito(s) aguardando revisão.`,
+              'info'
+            );
+          } else {
+            const detailParts: string[] = [];
+            if (summary.pushedOperations > 0) {
+              detailParts.push(`${summary.pushedOperations} enviada(s)`);
+            }
+            if (summary.pulledRecords > 0) {
+              detailParts.push(`${summary.pulledRecords} atualizada(s)`);
+            }
+            const suffix = detailParts.length > 0 ? ` (${detailParts.join(', ')})` : '';
+            showToast(`Sincronização em nuvem concluída${suffix}.`, 'success');
           }
-          if (summary.pulledRecords > 0) {
-            detailParts.push(`${summary.pulledRecords} atualizada(s)`);
-          }
-          const suffix = detailParts.length > 0 ? ` (${detailParts.join(', ')})` : '';
-          showToast(`Sincronização em nuvem concluída${suffix}.`, 'success');
         }
         return summary;
       } catch (err) {
@@ -175,6 +190,11 @@ export const CloudAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [executeSync, showToast]
   );
 
+  const getIdToken = useCallback((): Promise<string> | null => {
+    if (!firebaseUserRef.current) return null;
+    return firebaseUserRef.current.getIdToken();
+  }, []);
+
   return (
     <CloudAuthContext.Provider
       value={{
@@ -186,6 +206,7 @@ export const CloudAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         signInWithGoogle,
         signOutCloud,
         syncNow,
+        getIdToken,
       }}
     >
       {children}

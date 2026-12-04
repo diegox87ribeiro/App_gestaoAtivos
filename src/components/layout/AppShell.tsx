@@ -2,12 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
+  Bell,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
   Clock,
   Cloud,
+  CloudCog,
   Code2,
   Cpu,
   Database,
@@ -24,8 +26,10 @@ import {
   RefreshCw,
   Search,
   Settings,
+  ShieldCheck,
   ShoppingCart,
   Users,
+  UsersRound,
   Wifi,
   WifiOff,
   Wrench,
@@ -35,13 +39,17 @@ import { useAuth } from '../../app/AuthContext';
 import { useCloudAuth } from '../../app/CloudAuthContext';
 import { ACTIVE_MODULES, FUTURE_MODULES } from '../../domain/enums';
 import { hasPermission } from '../../domain/permissions';
+import { formatDateTimeBR } from '../../domain/rules';
 import type { GlobalSearchResult } from '../../domain/types';
 import { PWAInstallButton } from '../../pwa/PWAInstallButton';
 import { useServiceWorkerRegistration } from '../../pwa/registerSW';
 import { dashboardService } from '../../services/DashboardService';
+import { notificationService } from '../../services/NotificationService';
 import {
   useHasActiveDemoData,
+  useNotifications,
   usePendingSyncCount,
+  useUnreadNotificationCount,
 } from '../../services/queries';
 import { useOnlineStatus } from '../../sync/useOnlineStatus';
 import { PendingQueueModal } from './PendingQueueModal';
@@ -52,6 +60,9 @@ const MODULE_ICONS: Record<string, React.ComponentType<{ className?: string }>> 
   'work-orders': Wrench,
   activities: CheckSquare,
   workflow: GitBranch,
+  approvals: ShieldCheck,
+  teams: UsersRound,
+  sync: CloudCog,
   history: History,
   users: Users,
   settings: Settings,
@@ -72,17 +83,21 @@ export const AppShell: React.FC = () => {
   const isOnline = useOnlineStatus();
   const hasDemoData = useHasActiveDemoData();
   const pendingCount = usePendingSyncCount();
+  const notifications = useNotifications(session?.userId) ?? [];
+  const unreadNotifCount = useUnreadNotificationCount(session?.userId);
   const swState = useServiceWorkerRegistration();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [queueModalOpen, setQueueModalOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
 
   // Pesquisa global
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<GlobalSearchResult | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const searchBoxRef = useRef<HTMLDivElement>(null);
+  const notifBoxRef = useRef<HTMLDivElement>(null);
   const mainScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -116,6 +131,9 @@ export const AppShell: React.FC = () => {
     const onDocClick = (e: MouseEvent) => {
       if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
         setSearchOpen(false);
+      }
+      if (notifBoxRef.current && !notifBoxRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
@@ -482,6 +500,82 @@ export const AppShell: React.FC = () => {
                 </span>
               </button>
 
+              {/* Notificações */}
+              <div ref={notifBoxRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen((prev) => !prev)}
+                  aria-label={`Notificações (${unreadNotifCount} não lidas)`}
+                  aria-expanded={notifOpen}
+                  data-testid="notifications-bell-button"
+                  className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 transition-colors hover:bg-slate-50"
+                >
+                  <Bell className="h-4 w-4" aria-hidden="true" />
+                  {unreadNotifCount > 0 && (
+                    <span className="absolute -top-1 -right-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#0E5A6D] px-1 text-[10px] font-bold text-white tabular-nums">
+                      {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                    </span>
+                  )}
+                </button>
+
+                {notifOpen && (
+                  <div className="absolute right-0 z-50 mt-2 w-96 max-w-[92vw] rounded-xl border border-slate-200 bg-white shadow-lg">
+                    <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+                      <span className="text-xs font-bold text-slate-900">
+                        Notificações ({unreadNotifCount} não lidas)
+                      </span>
+                      {unreadNotifCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void notificationService.markAllAsRead(session.userId)}
+                          className="shrink-0 text-xs font-semibold text-[#0E5A6D] hover:underline"
+                        >
+                          Marcar todas como lidas
+                        </button>
+                      )}
+                    </div>
+                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                      {notifications.length === 0 ? (
+                        <p className="px-4 py-6 text-center text-xs text-slate-500">
+                          Nenhuma notificação registrada.
+                        </p>
+                      ) : (
+                        notifications.slice(0, 15).map((notif) => (
+                          <button
+                            key={notif.id}
+                            type="button"
+                            onClick={() => {
+                              void notificationService.markAsRead(notif.id);
+                              setNotifOpen(false);
+                              if (notif.actionPath) navigate(notif.actionPath);
+                            }}
+                            className={`block w-full px-4 py-3 text-left transition-colors hover:bg-slate-50 ${
+                              notif.readAt ? 'bg-white' : 'bg-[#F0F7F9]'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="text-xs font-semibold text-slate-900">
+                                {notif.title}
+                              </p>
+                              {!notif.readAt && (
+                                <span
+                                  className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#0E5A6D]"
+                                  aria-label="Não lida"
+                                />
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-xs text-slate-600">{notif.message}</p>
+                            <p className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
+                              {formatDateTimeBR(notif.createdAt)}
+                            </p>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="hidden lg:block">
                 <PWAInstallButton compact />
               </div>
@@ -586,7 +680,15 @@ export const AppShell: React.FC = () => {
             <div className="mt-4 space-y-1">
               {visibleActiveModules
                 .filter((m) =>
-                  ['workflow', 'history', 'users', 'settings'].includes(m.id)
+                  [
+                    'workflow',
+                    'approvals',
+                    'teams',
+                    'sync',
+                    'history',
+                    'users',
+                    'settings',
+                  ].includes(m.id)
                 )
                 .map((mod) => {
                   const Icon = MODULE_ICONS[mod.id] ?? Clock;

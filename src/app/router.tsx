@@ -7,12 +7,15 @@ import { hasPermission, type PermissionAction } from '../domain/permissions';
 import { ActivityDetailPage } from '../features/activities/ActivityDetailPage';
 import { ActivityFormPage } from '../features/activities/ActivityFormPage';
 import { ActivityListPage } from '../features/activities/ActivityListPage';
+import { ApprovalsPage } from '../features/approvals/ApprovalsPage';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { EquipmentDetailPage } from '../features/equipment/EquipmentDetailPage';
 import { EquipmentFormPage } from '../features/equipment/EquipmentFormPage';
 import { EquipmentListPage } from '../features/equipment/EquipmentListPage';
 import { HistoryPage } from '../features/history/HistoryPage';
 import { SettingsPage } from '../features/settings/SettingsPage';
+import { SyncCenterPage } from '../features/sync/SyncCenterPage';
+import { TeamsAndRolesPage } from '../features/teams/TeamsAndRolesPage';
 import { UsersPage } from '../features/users/UsersPage';
 import { WorkOrderDetailPage } from '../features/work-orders/WorkOrderDetailPage';
 import { WorkOrderFormPage } from '../features/work-orders/WorkOrderFormPage';
@@ -113,6 +116,36 @@ export const AppRoutes: React.FC = () => {
 
         {/* Workflow Operacional */}
         <Route path="/workflow" element={<WorkflowPage />} />
+
+        {/* Aprovações */}
+        <Route
+          path="/approvals"
+          element={
+            <RequirePermission module="approvals" action="view">
+              <ApprovalsPage />
+            </RequirePermission>
+          }
+        />
+
+        {/* Equipes e Perfis */}
+        <Route
+          path="/teams"
+          element={
+            <RequirePermission module="teams" action="view">
+              <TeamsAndRolesPage />
+            </RequirePermission>
+          }
+        />
+
+        {/* Sincronização e Conflitos */}
+        <Route
+          path="/sync"
+          element={
+            <RequirePermission module="sync" action="view">
+              <SyncCenterPage />
+            </RequirePermission>
+          }
+        />
 
         {/* Histórico */}
         <Route

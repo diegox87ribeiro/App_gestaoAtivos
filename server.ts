@@ -4,9 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import {
+  listRecentSyncOperations,
   pullWorkspaceSnapshot,
   pushWorkspaceSnapshot,
+  resolveConflictOnServer,
+  ServerRbacError,
   type CloudSyncPayload,
+  type ResolveConflictServerInput,
 } from './src/db/syncRepository.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 
@@ -23,7 +27,24 @@ const baseRecordSchema = {
   isDemo: z.boolean(),
 };
 
+const syncEntityEnum = z.enum([
+  'users',
+  'teams',
+  'teamMembers',
+  'customRoles',
+  'equipment',
+  'workOrders',
+  'workOrderEquipment',
+  'activities',
+  'subactivities',
+  'activityEquipment',
+  'attachments',
+  'approvalWorkflows',
+  'approvalInstances',
+]);
+
 const syncPayloadSchema = z.object({
+  actorUserId: z.string().optional(),
   users: z
     .array(
       z.object({
@@ -38,6 +59,44 @@ const syncPayloadSchema = z.object({
         passwordHash: z.string(),
         passwordSalt: z.string(),
         iterations: z.number().int(),
+      })
+    )
+    .default([]),
+  teams: z
+    .array(
+      z.object({
+        ...baseRecordSchema,
+        code: z.string(),
+        name: z.string(),
+        description: z.string(),
+        unit: z.string(),
+        sector: z.string(),
+        leaderId: z.string().nullable(),
+        status: z.string(),
+      })
+    )
+    .default([]),
+  teamMembers: z
+    .array(
+      z.object({
+        ...baseRecordSchema,
+        teamId: z.string(),
+        userId: z.string(),
+        roleInTeam: z.string(),
+      })
+    )
+    .default([]),
+  customRoles: z
+    .array(
+      z.object({
+        ...baseRecordSchema,
+        name: z.string(),
+        description: z.string(),
+        scopeUnit: z.string(),
+        scopeSector: z.string(),
+        permissionsJson: z.string(),
+        isSystem: z.boolean(),
+        status: z.string(),
       })
     )
     .default([]),
@@ -78,6 +137,15 @@ const syncPayloadSchema = z.object({
         plannedEnd: z.string().nullable(),
         actualEnd: z.string().nullable(),
         status: z.string(),
+      })
+    )
+    .default([]),
+  workOrderEquipment: z
+    .array(
+      z.object({
+        ...baseRecordSchema,
+        workOrderId: z.string(),
+        equipmentId: z.string(),
       })
     )
     .default([]),
@@ -142,6 +210,74 @@ const syncPayloadSchema = z.object({
       })
     )
     .default([]),
+  approvalWorkflows: z
+    .array(
+      z.object({
+        ...baseRecordSchema,
+        name: z.string(),
+        entityType: z.string(),
+        operation: z.string(),
+        approverRole: z.string(),
+        approverUserId: z.string().nullable(),
+        stepOrder: z.number().int(),
+        minValueLimit: z.number().nullable(),
+        conditionDescription: z.string(),
+        requireJustification: z.boolean(),
+        active: z.boolean(),
+      })
+    )
+    .default([]),
+  approvalInstances: z
+    .array(
+      z.object({
+        ...baseRecordSchema,
+        workflowId: z.string(),
+        entityType: z.string(),
+        recordId: z.string(),
+        recordTitle: z.string(),
+        operation: z.string(),
+        requestedBy: z.string(),
+        requestedAt: z.string(),
+        approverRole: z.string(),
+        approverUserId: z.string().nullable(),
+        status: z.string(),
+        requestNotes: z.string(),
+        decidedAt: z.string().nullable(),
+        decidedBy: z.string().nullable(),
+      })
+    )
+    .default([]),
+  approvalDecisions: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        instanceId: z.string(),
+        workflowId: z.string(),
+        decision: z.string(),
+        decidedBy: z.string(),
+        decidedAt: z.string(),
+        justification: z.string(),
+        deviceId: z.string(),
+      })
+    )
+    .default([]),
+  notifications: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        userId: z.string(),
+        title: z.string(),
+        message: z.string(),
+        category: z.string(),
+        severity: z.string(),
+        entityType: z.string().nullable(),
+        recordId: z.string().nullable(),
+        actionPath: z.string().nullable(),
+        readAt: z.string().nullable(),
+        createdAt: z.string(),
+      })
+    )
+    .default([]),
   auditLogs: z
     .array(
       z.object({
@@ -159,6 +295,31 @@ const syncPayloadSchema = z.object({
       })
     )
     .default([]),
+  operations: z
+    .array(
+      z.object({
+        operationId: z.string().min(1),
+        entity: syncEntityEnum,
+        recordId: z.string().min(1),
+        operation: z.enum(['create', 'update', 'delete', 'status_change']),
+        baseVersion: z.number().int().min(0),
+        userId: z.string(),
+        deviceId: z.string(),
+        createdAt: z.string(),
+      })
+    )
+    .default([]),
+});
+
+const resolveConflictSchema = z.object({
+  operationId: z.string().min(1),
+  entity: syncEntityEnum,
+  recordId: z.string().min(1),
+  resolution: z.enum(['keep_server', 'keep_local']),
+  justification: z.string().trim().min(5, 'Informe uma justificativa com ao menos 5 caracteres.'),
+  actorUserId: z.string().min(1),
+  deviceId: z.string().min(1),
+  resolvedRecordJson: z.string().optional(),
 });
 
 async function startServer() {
@@ -193,6 +354,10 @@ async function startServer() {
       const result = await pushWorkspaceSnapshot(uid, parsed.data as CloudSyncPayload);
       res.json({ ok: true, ...result });
     } catch (error: unknown) {
+      if (error instanceof ServerRbacError) {
+        res.status(403).json({ error: error.message });
+        return;
+      }
       const message =
         error instanceof Error
           ? error.message
@@ -215,6 +380,56 @@ async function startServer() {
         error instanceof Error
           ? error.message
           : 'Erro ao recuperar dados sincronizados da nuvem.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/sync/resolve-conflict', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user?.uid;
+      if (!uid) {
+        res.status(401).json({ error: 'Usuário não autenticado.' });
+        return;
+      }
+      const parsed = resolveConflictSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message ?? 'Dados inválidos para resolução de conflito.',
+        });
+        return;
+      }
+      const result = await resolveConflictOnServer(
+        uid,
+        parsed.data as ResolveConflictServerInput
+      );
+      res.json({ ok: true, ...result });
+    } catch (error: unknown) {
+      if (error instanceof ServerRbacError) {
+        res.status(403).json({ error: error.message });
+        return;
+      }
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Erro ao registrar a resolução do conflito.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/sync/operations', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user?.uid;
+      if (!uid) {
+        res.status(401).json({ error: 'Usuário não autenticado.' });
+        return;
+      }
+      const operations = await listRecentSyncOperations(uid);
+      res.json({ ok: true, operations });
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Erro ao consultar o histórico de operações sincronizadas.';
       res.status(500).json({ error: message });
     }
   });

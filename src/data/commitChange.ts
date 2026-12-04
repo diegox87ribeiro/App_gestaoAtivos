@@ -4,25 +4,37 @@ import { sanitizeUserForAudit } from '../domain/rules';
 import type {
   Activity,
   ActivityEquipment,
+  ApprovalInstance,
+  ApprovalWorkflow,
   AuditLog,
   BaseEntity,
+  CustomRole,
   Equipment,
   MediaAttachment,
   Subactivity,
   SyncQueueItem,
+  Team,
+  TeamMember,
   User,
   WorkOrder,
+  WorkOrderEquipment,
 } from '../domain/types';
 import { db, getOrCreateSettings, type IMSDatabase } from './db';
 
 export type EntityRecordMap = {
   users: User;
+  teams: Team;
+  teamMembers: TeamMember;
+  customRoles: CustomRole;
   equipment: Equipment;
   workOrders: WorkOrder;
+  workOrderEquipment: WorkOrderEquipment;
   activities: Activity;
   subactivities: Subactivity;
   activityEquipment: ActivityEquipment;
   attachments: MediaAttachment;
+  approvalWorkflows: ApprovalWorkflow;
+  approvalInstances: ApprovalInstance;
 };
 
 export interface CommitChangeParams<E extends EntityType = EntityType> {
@@ -48,17 +60,25 @@ export interface CommitChangeResult<T extends BaseEntity = BaseEntity> {
   syncQueueItem: SyncQueueItem;
 }
 
-function getEntityTable<E extends EntityType>(
+export function getEntityTable<E extends EntityType>(
   database: IMSDatabase,
   entity: E
 ): Table<EntityRecordMap[E], string> {
   switch (entity) {
     case 'users':
       return database.users as unknown as Table<EntityRecordMap[E], string>;
+    case 'teams':
+      return database.teams as unknown as Table<EntityRecordMap[E], string>;
+    case 'teamMembers':
+      return database.teamMembers as unknown as Table<EntityRecordMap[E], string>;
+    case 'customRoles':
+      return database.customRoles as unknown as Table<EntityRecordMap[E], string>;
     case 'equipment':
       return database.equipment as unknown as Table<EntityRecordMap[E], string>;
     case 'workOrders':
       return database.workOrders as unknown as Table<EntityRecordMap[E], string>;
+    case 'workOrderEquipment':
+      return database.workOrderEquipment as unknown as Table<EntityRecordMap[E], string>;
     case 'activities':
       return database.activities as unknown as Table<EntityRecordMap[E], string>;
     case 'subactivities':
@@ -67,6 +87,10 @@ function getEntityTable<E extends EntityType>(
       return database.activityEquipment as unknown as Table<EntityRecordMap[E], string>;
     case 'attachments':
       return database.attachments as unknown as Table<EntityRecordMap[E], string>;
+    case 'approvalWorkflows':
+      return database.approvalWorkflows as unknown as Table<EntityRecordMap[E], string>;
+    case 'approvalInstances':
+      return database.approvalInstances as unknown as Table<EntityRecordMap[E], string>;
   }
 }
 
@@ -133,12 +157,18 @@ export async function commitChangeBatch(
     'rw',
     [
       database.users,
+      database.teams,
+      database.teamMembers,
+      database.customRoles,
       database.equipment,
       database.workOrders,
+      database.workOrderEquipment,
       database.activities,
       database.subactivities,
       database.activityEquipment,
       database.attachments,
+      database.approvalWorkflows,
+      database.approvalInstances,
       database.auditLogs,
       database.syncQueue,
       database.settings,
@@ -198,6 +228,8 @@ export async function commitChangeBatch(
           createdAt: nowIso,
           status: 'pending',
           attempts: 0,
+          lastError: null,
+          lastAttemptAt: null,
         };
         await database.syncQueue.add(syncQueueItem);
 

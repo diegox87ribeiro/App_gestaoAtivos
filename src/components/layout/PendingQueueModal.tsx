@@ -1,9 +1,13 @@
 import React from 'react';
-import { AlertCircle, Cloud, CloudOff, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertCircle, AlertTriangle, ArrowRight, Cloud, CloudOff, RefreshCw } from 'lucide-react';
 import { useCloudAuth } from '../../app/CloudAuthContext';
-import { ENTITY_LABELS, OPERATION_LABELS } from '../../domain/enums';
+import { ENTITY_LABELS, OPERATION_LABELS, SYNC_QUEUE_STATUS_LABELS } from '../../domain/enums';
 import { formatDateTimeBR } from '../../domain/rules';
-import { usePendingSyncOperations } from '../../services/queries';
+import {
+  useOpenSyncConflictsCount,
+  usePendingSyncOperations,
+} from '../../services/queries';
 import { useOnlineStatus } from '../../sync/useOnlineStatus';
 import { Modal } from '../ui/Modal';
 
@@ -17,6 +21,7 @@ export const PendingQueueModal: React.FC<PendingQueueModalProps> = ({
   onClose,
 }) => {
   const operations = usePendingSyncOperations() ?? [];
+  const openConflictsCount = useOpenSyncConflictsCount();
   const isOnline = useOnlineStatus();
   const {
     cloudUser,
@@ -96,6 +101,27 @@ export const PendingQueueModal: React.FC<PendingQueueModalProps> = ({
           </div>
         </div>
 
+        {openConflictsCount > 0 && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 rounded-lg border border-purple-200 bg-purple-50 p-3 text-xs text-purple-900"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                Há <strong>{openConflictsCount}</strong> conflito(s) aguardando revisão.
+              </span>
+            </div>
+            <Link
+              to="/sync"
+              onClick={onClose}
+              className="font-semibold text-purple-800 underline"
+            >
+              Revisar
+            </Link>
+          </div>
+        )}
+
         {syncError && (
           <div
             role="alert"
@@ -118,7 +144,7 @@ export const PendingQueueModal: React.FC<PendingQueueModalProps> = ({
                 <tr>
                   <th className="px-3 py-2.5 font-semibold">Entidade</th>
                   <th className="px-3 py-2.5 font-semibold">Operação</th>
-                  <th className="px-3 py-2.5 font-semibold">Registro (ID)</th>
+                  <th className="px-3 py-2.5 font-semibold">Estado</th>
                   <th className="px-3 py-2.5 font-semibold">Horário local</th>
                 </tr>
               </thead>
@@ -131,8 +157,8 @@ export const PendingQueueModal: React.FC<PendingQueueModalProps> = ({
                     <td className="px-3 py-2.5 text-slate-700">
                       {OPERATION_LABELS[op.operation]}
                     </td>
-                    <td className="px-3 py-2.5 font-mono text-slate-500">
-                      {op.recordId.slice(0, 8)}
+                    <td className="px-3 py-2.5 text-slate-600">
+                      {SYNC_QUEUE_STATUS_LABELS[op.status]}
                     </td>
                     <td className="px-3 py-2.5 font-mono text-slate-600 tabular-nums">
                       {formatDateTimeBR(op.createdAt)}
@@ -143,6 +169,17 @@ export const PendingQueueModal: React.FC<PendingQueueModalProps> = ({
             </table>
           </div>
         )}
+
+        <div className="flex justify-end border-t border-slate-100 pt-3">
+          <Link
+            to="/sync"
+            onClick={onClose}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+          >
+            <span>Abrir central de sincronização</span>
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+        </div>
       </div>
     </Modal>
   );

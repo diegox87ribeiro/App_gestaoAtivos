@@ -3,6 +3,7 @@ import { repositories } from '../data/repositories';
 import { syncProvider } from '../sync/LocalOnlySyncProvider';
 import type { AttachmentEntityType, LocalSession } from '../domain/types';
 import { activityService } from './ActivityService';
+import { approvalService } from './ApprovalService';
 import { attachmentService } from './AttachmentService';
 import { auditService, type AuditFilter } from './AuditService';
 import {
@@ -11,6 +12,8 @@ import {
   type DashboardFilter,
 } from './DashboardService';
 import { equipmentService } from './EquipmentService';
+import { notificationService } from './NotificationService';
+import { teamService } from './TeamService';
 import { userService } from './UserService';
 import { workOrderService } from './WorkOrderService';
 
@@ -31,6 +34,19 @@ export function usePendingSyncCount(): number {
 
 export function usePendingSyncOperations() {
   return useLiveQuery(() => syncProvider.getPendingOperations(), [], []);
+}
+
+export function useAllSyncQueueItems() {
+  return useLiveQuery(() => repositories.syncQueue.listAll(), [], []);
+}
+
+export function useSyncConflicts() {
+  return useLiveQuery(() => repositories.syncConflicts.listAll(), [], []);
+}
+
+export function useOpenSyncConflictsCount(): number {
+  const open = useLiveQuery(() => repositories.syncConflicts.listOpen(), [], []);
+  return open?.length ?? 0;
 }
 
 export function useDashboardMetrics(
@@ -162,4 +178,69 @@ export function useSubactivitiesByActivity(activityId: string | undefined) {
     [activityId],
     []
   );
+}
+
+export function useTeamsList(session: LocalSession | null) {
+  return useLiveQuery(
+    () => (session ? teamService.listTeams(session) : []),
+    [session?.userId, session?.role],
+    []
+  );
+}
+
+export function useTeamMembersList(session: LocalSession | null) {
+  return useLiveQuery(
+    () => (session ? teamService.listMembers(session) : []),
+    [session?.userId, session?.role],
+    []
+  );
+}
+
+export function useCustomRolesList(session: LocalSession | null) {
+  return useLiveQuery(
+    () => (session ? teamService.listCustomRoles(session) : []),
+    [session?.userId, session?.role],
+    []
+  );
+}
+
+export function useApprovalWorkflows(session: LocalSession | null) {
+  return useLiveQuery(
+    () => (session ? approvalService.listWorkflows(session) : []),
+    [session?.userId, session?.role],
+    []
+  );
+}
+
+export function useApprovalInstances(session: LocalSession | null) {
+  return useLiveQuery(
+    () => (session ? approvalService.listInstances(session) : []),
+    [session?.userId, session?.role],
+    []
+  );
+}
+
+export function useApprovalDecisions(session: LocalSession | null) {
+  return useLiveQuery(
+    () => (session ? approvalService.listDecisions(session) : []),
+    [session?.userId, session?.role],
+    []
+  );
+}
+
+export function useNotifications(userId: string | undefined) {
+  return useLiveQuery(
+    () => (userId ? notificationService.listForUser(userId) : []),
+    [userId],
+    []
+  );
+}
+
+export function useUnreadNotificationCount(userId: string | undefined): number {
+  const count = useLiveQuery(
+    () => (userId ? notificationService.countUnread(userId) : 0),
+    [userId],
+    0
+  );
+  return count ?? 0;
 }
