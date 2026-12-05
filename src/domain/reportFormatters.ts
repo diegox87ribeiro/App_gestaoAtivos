@@ -14,6 +14,7 @@ import type {
   Activity,
   AuditLog,
   Equipment,
+  Subactivity,
   WorkOrder,
 } from './types';
 
@@ -84,11 +85,17 @@ export function buildEquipmentReportDataset(
   options?: {
     appliedFilters?: Array<{ label: string; value: string }>;
     photoCounts?: Record<string, number>;
+    allEquipment?: Equipment[];
   },
 ): ReportTableDataset {
   const activeCount = equipmentList.filter((e) => e.status === 'Ativo').length;
   const maintCount = equipmentList.filter((e) => e.status === 'Em manutenção').length;
   const inactiveCount = equipmentList.filter((e) => e.status === 'Inativo').length;
+
+  const parentLookup = new Map<string, string>();
+  for (const eq of options?.allEquipment ?? equipmentList) {
+    parentLookup.set(eq.id, `${eq.code} — ${eq.name}`);
+  }
 
   const headers = [
     'Código',
@@ -104,6 +111,7 @@ export function buildEquipmentReportDataset(
     'IP',
     'Fotos',
     'Atualizado em',
+    'Equipamento Pai',
   ];
 
   const rows = equipmentList.map((eq) => [
@@ -120,6 +128,7 @@ export function buildEquipmentReportDataset(
     eq.ipAddress || '—',
     String(options?.photoCounts?.[eq.id] ?? 0),
     formatDateTimeBR(eq.updatedAt),
+    eq.parentEquipmentId ? (parentLookup.get(eq.parentEquipmentId) ?? eq.parentEquipmentId) : 'Principal',
   ]);
 
   return {
@@ -215,6 +224,8 @@ export function buildActivitiesReportDataset(
   equipmentLabelByActivity: Map<string, string>,
   options?: {
     appliedFilters?: Array<{ label: string; value: string }>;
+    subactivitySummaryByActivity?: Map<string, string>;
+    photoCounts?: Record<string, number>;
     now?: Date;
   },
 ): ReportTableDataset {
@@ -224,6 +235,9 @@ export function buildActivitiesReportDataset(
   const doneCount = activities.filter((a) => a.status === 'Concluída').length;
   const overdueCount = activities.filter((a) => isActivityOverdue(a, now)).length;
 
+  const includeSubactivities = Boolean(options?.subactivitySummaryByActivity);
+  const includePhotos = Boolean(options?.photoCounts);
+
   const headers = [
     'OT',
     'Atividade',
@@ -232,6 +246,8 @@ export function buildActivitiesReportDataset(
     'Progresso',
     'Responsável',
     'Equipamentos',
+    ...(includeSubactivities ? ['Subatividades'] : []),
+    ...(includePhotos ? ['Fotos'] : []),
     'Prazo',
     'Situação Prazo',
     'Início Real',
@@ -258,6 +274,10 @@ export function buildActivitiesReportDataset(
       `${act.progress}%`,
       userNameMap.get(act.responsibleId) ?? '—',
       equipmentLabelByActivity.get(act.id) || '—',
+      ...(includeSubactivities
+        ? [options?.subactivitySummaryByActivity?.get(act.id) || '0']
+        : []),
+      ...(includePhotos ? [String(options?.photoCounts?.[act.id] ?? 0)] : []),
       act.plannedDeadline ? formatDateBR(act.plannedDeadline) : '—',
       deadlineStatus,
       act.actualStart ? formatDateTimeBR(act.actualStart) : '—',
@@ -279,6 +299,110 @@ export function buildActivitiesReportDataset(
       { label: 'Atrasadas', value: String(overdueCount) },
     ],
     appliedFilters: options?.appliedFilters,
+  };
+}
+
+/**
+ * Builds an Excel-ready CSV dataset for a single Activity including its parent metadata,
+ * linked equipment, and all subactivities as structured rows.
+ */
+export function buildActivityDetailCsvDataset(params: {
+  activity: Activity;
+  workOrder: WorkOrder | null;
+  linkedEquipment: Equipment[];
+  subactivities: Subactivity[];
+  userNameMap: Map<string, string>;
+  photoCount?: number;
+  now?: Date;
+}): ReportTableDataset {
+  const {
+    activity,
+    workOrder,
+    linkedEquipment,
+    subactivities,
+    userNameMap,
+    photoCount = 0,
+    now = new Date(),
+  } = params;
+
+  const slug = (workOrder?.provisionalNumber || activity.id.slice(0, 8)).replace(
+    /[^a-zA-Z0-9_-]/g,
+    '_',
+  );
+  const equipmentLabel =
+    linkedEquipment.map((eq) => (eq.tag ? `${eq.code} (${eq.tag})` : eq.code)).join(', ') || '—';
+
+  const overdue = isActivityOverdue(activity, now);
+  const deadlineStatus =
+    activity.status === 'Concluída'
+      ? 'Concluída'
+      : activity.status === 'Cancelada'
+        ? 'Cancelada'
+        : overdue
+          ? 'Atrasada'
+          : 'No prazo';
+
+  const headers = [
+    'Nível',
+    'OT',
+    'Título',
+    'Descrição',
+    'Status',
+    'Prioridade',
+    'Progresso',
+    'Responsável',
+    'Equipamentos',
+    'Início Planejado',
+    'Prazo Planejado',
+    'Situação Prazo',
+    'Início Real',
+    'Término Real',
+    'Fotos',
+  ];
+
+  const rows: string[][] = [
+    [
+      'Atividade',
+      workOrder ? workOrder.provisionalNumber : '—',
+      activity.title,
+      activity.description || '—',
+      activity.status,
+      activity.priority,
+      `${activity.progress}%`,
+      userNameMap.get(activity.responsibleId) ?? '—',
+      equipmentLabel,
+      activity.plannedStart ? formatDateBR(activity.plannedStart) : '—',
+      activity.plannedDeadline ? formatDateBR(activity.plannedDeadline) : '—',
+      deadlineStatus,
+      activity.actualStart ? formatDateTimeBR(activity.actualStart) : '—',
+      activity.actualEnd ? formatDateTimeBR(activity.actualEnd) : '—',
+      String(photoCount),
+    ],
+    ...subactivities.map((sub) => [
+      'Subatividade',
+      workOrder ? workOrder.provisionalNumber : '—',
+      sub.title,
+      sub.description || '—',
+      sub.status,
+      activity.priority,
+      `${sub.progress}%`,
+      userNameMap.get(sub.responsibleId) ?? '—',
+      equipmentLabel,
+      '—',
+      sub.plannedDeadline ? formatDateBR(sub.plannedDeadline) : '—',
+      sub.status === 'Concluída' ? 'Concluída' : '—',
+      '—',
+      '—',
+      '—',
+    ]),
+  ];
+
+  return {
+    title: `Relatório da Atividade — ${activity.title}`,
+    subtitle: `${workOrder ? `${workOrder.provisionalNumber} · ` : ''}${subactivities.length} subatividade(s)`,
+    fileBaseName: `ims-atividade-${slug}-${formatExportTimestampSlug(now)}`,
+    headers,
+    rows,
   };
 }
 

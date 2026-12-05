@@ -83,7 +83,7 @@ export class IMSDatabase extends Dexie {
       settings: 'key',
     });
 
-    this.version(LOCAL_SCHEMA_VERSION).stores({
+    this.version(3).stores({
       users: 'id, employeeId, email, role, status, deletedAt, isDemo',
       teams: 'id, code, name, unit, sector, leaderId, status, deletedAt, isDemo',
       teamMembers: 'id, teamId, userId, [teamId+userId], deletedAt, isDemo',
@@ -111,6 +111,47 @@ export class IMSDatabase extends Dexie {
       syncQueue: 'operationId, entity, recordId, operation, createdAt, status, deviceId',
       settings: 'key',
     });
+
+    this.version(LOCAL_SCHEMA_VERSION)
+      .stores({
+        users: 'id, employeeId, email, role, status, deletedAt, isDemo',
+        teams: 'id, code, name, unit, sector, leaderId, status, deletedAt, isDemo',
+        teamMembers: 'id, teamId, userId, [teamId+userId], deletedAt, isDemo',
+        customRoles: 'id, name, status, isSystem, deletedAt, isDemo',
+        equipment:
+          'id, parentEquipmentId, code, tag, name, productionLine, sector, status, deletedAt, isDemo',
+        workOrders:
+          'id, provisionalNumber, status, priority, interventionType, requesterId, responsibleId, plannedStart, plannedEnd, deletedAt, isDemo',
+        workOrderEquipment:
+          'id, workOrderId, equipmentId, [workOrderId+equipmentId], deletedAt, isDemo',
+        activities:
+          'id, workOrderId, responsibleId, priority, status, plannedStart, plannedDeadline, deletedAt, isDemo',
+        subactivities:
+          'id, activityId, responsibleId, status, plannedDeadline, deletedAt, isDemo',
+        activityEquipment:
+          'id, activityId, equipmentId, [activityId+equipmentId], deletedAt, isDemo',
+        attachments:
+          'id, entityType, recordId, [entityType+recordId], category, deletedAt, isDemo',
+        approvalWorkflows: 'id, entityType, operation, approverRole, active, deletedAt, isDemo',
+        approvalInstances:
+          'id, workflowId, entityType, recordId, status, approverRole, requestedBy, deletedAt, isDemo',
+        approvalDecisions: 'id, instanceId, workflowId, decidedBy, decidedAt',
+        notifications: 'id, userId, category, severity, readAt, createdAt',
+        syncConflicts: 'id, operationId, entity, recordId, status, detectedAt',
+        auditLogs: 'id, userId, timestamp, entity, recordId, operation, operationId',
+        syncQueue: 'operationId, entity, recordId, operation, createdAt, status, deviceId',
+        settings: 'key',
+      })
+      .upgrade((tx) =>
+        tx
+          .table('equipment')
+          .toCollection()
+          .modify((eq: Partial<Equipment>) => {
+            if (eq.parentEquipmentId === undefined) {
+              eq.parentEquipmentId = null;
+            }
+          })
+      );
   }
 }
 

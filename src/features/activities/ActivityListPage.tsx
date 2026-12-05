@@ -143,41 +143,112 @@ export const ActivityListPage: React.FC = () => {
           <ReportExportActions
             testIdPrefix="activities-export"
             disabled={filtered.length === 0}
-            onExportCsv={() => {
-              const eqLabels = new Map<string, string>();
-              for (const [actId, eqIds] of eqIdsByActivity.entries()) {
-                eqLabels.set(
-                  actId,
-                  eqIds
-                    .map((id) => {
-                      const eq = eqMap.get(id);
-                      return eq ? eq.tag || eq.code : '';
-                    })
-                    .filter(Boolean)
-                    .join(', '),
+            onExportCsv={async () => {
+              try {
+                const eqLabels = new Map<string, string>();
+                for (const [actId, eqIds] of eqIdsByActivity.entries()) {
+                  eqLabels.set(
+                    actId,
+                    eqIds
+                      .map((id) => {
+                        const eq = eqMap.get(id);
+                        return eq ? eq.tag || eq.code : '';
+                      })
+                      .filter(Boolean)
+                      .join(', '),
+                  );
+                }
+                const appliedFilters: Array<{ label: string; value: string }> = [];
+                if (woFilter) {
+                  appliedFilters.push({
+                    label: 'OT',
+                    value: woMap.get(woFilter)?.provisionalNumber ?? woFilter,
+                  });
+                }
+                if (responsibleFilter) {
+                  appliedFilters.push({
+                    label: 'Responsável',
+                    value: userMap.get(responsibleFilter) ?? responsibleFilter,
+                  });
+                }
+                if (statusFilter) appliedFilters.push({ label: 'Status', value: statusFilter });
+                if (equipmentFilter) {
+                  const eq = eqMap.get(equipmentFilter);
+                  appliedFilters.push({
+                    label: 'Equipamento',
+                    value: eq ? `${eq.code} — ${eq.name}` : equipmentFilter,
+                  });
+                }
+                if (onlyOverdue) appliedFilters.push({ label: 'Prazo', value: 'Somente atrasadas' });
+                if (onlyDueSoon) appliedFilters.push({ label: 'Prazo', value: 'Vencendo em 3 dias' });
+
+                const ds = buildActivitiesReportDataset(filtered, woMap, userMap, eqLabels, {
+                  appliedFilters,
+                  photoCounts,
+                });
+                const res = await exportTableToCsv(ds);
+                showToast(
+                  `CSV ${res.fileName} salvo na ${res.savedLocation} (${res.rowCount} atividade(s)).`,
+                  'success',
+                );
+              } catch (err) {
+                showToast(
+                  err instanceof Error ? err.message : 'Erro ao salvar CSV na pasta Downloads.',
+                  'error',
                 );
               }
-              const ds = buildActivitiesReportDataset(filtered, woMap, userMap, eqLabels);
-              const res = exportTableToCsv(ds);
-              showToast(`CSV ${res.fileName} exportado (${res.rowCount} atividade(s)).`, 'success');
             }}
-            onExportPdf={() => {
-              const eqLabels = new Map<string, string>();
-              for (const [actId, eqIds] of eqIdsByActivity.entries()) {
-                eqLabels.set(
-                  actId,
-                  eqIds
-                    .map((id) => {
-                      const eq = eqMap.get(id);
-                      return eq ? eq.tag || eq.code : '';
-                    })
-                    .filter(Boolean)
-                    .join(', '),
+            onExportPdf={async () => {
+              try {
+                const eqLabels = new Map<string, string>();
+                for (const [actId, eqIds] of eqIdsByActivity.entries()) {
+                  eqLabels.set(
+                    actId,
+                    eqIds
+                      .map((id) => {
+                        const eq = eqMap.get(id);
+                        return eq ? eq.tag || eq.code : '';
+                      })
+                      .filter(Boolean)
+                      .join(', '),
+                  );
+                }
+                const appliedFilters: Array<{ label: string; value: string }> = [];
+                if (woFilter) {
+                  appliedFilters.push({
+                    label: 'OT',
+                    value: woMap.get(woFilter)?.provisionalNumber ?? woFilter,
+                  });
+                }
+                if (responsibleFilter) {
+                  appliedFilters.push({
+                    label: 'Responsável',
+                    value: userMap.get(responsibleFilter) ?? responsibleFilter,
+                  });
+                }
+                if (statusFilter) appliedFilters.push({ label: 'Status', value: statusFilter });
+                if (equipmentFilter) {
+                  const eq = eqMap.get(equipmentFilter);
+                  appliedFilters.push({
+                    label: 'Equipamento',
+                    value: eq ? `${eq.code} — ${eq.name}` : equipmentFilter,
+                  });
+                }
+                if (onlyOverdue) appliedFilters.push({ label: 'Prazo', value: 'Somente atrasadas' });
+                if (onlyDueSoon) appliedFilters.push({ label: 'Prazo', value: 'Vencendo em 3 dias' });
+
+                const ds = buildActivitiesReportDataset(filtered, woMap, userMap, eqLabels, {
+                  appliedFilters,
+                  photoCounts,
+                });
+                const res = await exportTableToPdf(ds, emitterFromSession(session));
+                showToast(`PDF ${res.fileName} salvo na ${res.savedLocation}.`, 'success');
+              } catch (err) {
+                showToast(
+                  err instanceof Error ? err.message : 'Erro ao salvar PDF na pasta Downloads.',
+                  'error',
                 );
               }
-              const ds = buildActivitiesReportDataset(filtered, woMap, userMap, eqLabels);
-              const res = exportTableToPdf(ds, emitterFromSession(session));
-              showToast(`PDF ${res.fileName} emitido com sucesso.`, 'success');
             }}
           />
 

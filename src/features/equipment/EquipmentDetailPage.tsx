@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Edit3, Trash2 } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Edit3, Trash2 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
 import { Code128Barcode } from '../../components/shared/Code128Barcode';
 import {
@@ -9,6 +9,7 @@ import {
 } from '../../components/shared/EquipmentOcrModal';
 import { PhotoGallerySection } from '../../components/shared/PhotoGallerySection';
 import { ReportExportActions } from '../../components/shared/ReportExportActions';
+import { SubAssetsSection } from '../../components/shared/SubAssetsSection';
 import { EmptyState, LoadingState } from '../../components/ui/EmptyState';
 import { ConfirmDeleteModal } from '../../components/ui/Modal';
 import {
@@ -30,6 +31,7 @@ import { equipmentService } from '../../services/EquipmentService';
 import {
   useAttachmentsByRecord,
   useEquipmentDetail,
+  useEquipmentList,
   useUserDirectory,
 } from '../../services/queries';
 import {
@@ -44,6 +46,7 @@ export const EquipmentDetailPage: React.FC = () => {
   const { showToast } = useToast();
 
   const detail = useEquipmentDetail(session, id);
+  const allEquipment = useEquipmentList(session) ?? [];
   const attachments = useAttachmentsByRecord(session, 'equipment', id);
   const users = useUserDirectory() ?? [];
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -73,7 +76,16 @@ export const EquipmentDetailPage: React.FC = () => {
     );
   }
 
-  const { equipment, relatedActivities, relatedWorkOrders, auditHistory } = detail;
+  const {
+    equipment,
+    parentEquipment,
+    ancestors,
+    subAssets,
+    relatedActivities,
+    relatedWorkOrders,
+    auditHistory,
+  } = detail;
+  const canCreate = hasPermission(session.role, 'equipment', 'create');
   const canEdit = hasPermission(session.role, 'equipment', 'edit');
   const canDelete = hasPermission(session.role, 'equipment', 'delete');
 
@@ -105,11 +117,39 @@ export const EquipmentDetailPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {ancestors.length > 0 && (
+        <nav
+          aria-label="Hierarquia do equipamento"
+          data-testid="equipment-hierarchy-breadcrumb"
+          className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-600"
+        >
+          <span className="font-medium text-slate-500">Hierarquia:</span>
+          {ancestors.map((anc) => (
+            <React.Fragment key={anc.id}>
+              <Link
+                to={`/equipment/${anc.id}`}
+                className="font-medium text-[#0E5A6D] hover:underline"
+              >
+                <span className="font-mono font-semibold">{anc.code}</span> · {anc.name}
+              </Link>
+              <ChevronRight className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+            </React.Fragment>
+          ))}
+          <span className="font-semibold text-slate-900">
+            <span className="font-mono">{equipment.code}</span> (Sub-ativo atual)
+          </span>
+        </nav>
+      )}
+
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-start gap-3">
           <Link
-            to="/equipment"
-            aria-label="Voltar para equipamentos"
+            to={parentEquipment ? `/equipment/${parentEquipment.id}` : '/equipment'}
+            aria-label={
+              parentEquipment
+                ? `Voltar para equipamento pai ${parentEquipment.code}`
+                : 'Voltar para equipamentos'
+            }
             className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -123,6 +163,22 @@ export const EquipmentDetailPage: React.FC = () => {
                 ·
               </span>
               <EquipmentStatusText status={equipment.status} />
+              {parentEquipment && (
+                <>
+                  <span className="text-slate-300" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="text-xs font-medium text-slate-600">
+                    Sub-ativo de{' '}
+                    <Link
+                      to={`/equipment/${parentEquipment.id}`}
+                      className="font-mono font-semibold text-[#0E5A6D] hover:underline"
+                    >
+                      {parentEquipment.code}
+                    </Link>
+                  </span>
+                </>
+              )}
               {equipment.isDemo && (
                 <>
                   <span className="text-slate-300" aria-hidden="true">
@@ -143,19 +199,31 @@ export const EquipmentDetailPage: React.FC = () => {
           <ReportExportActions
             testIdPrefix="equipment-detail-export"
             pdfLabel="Ficha PDF"
-            onExportPdf={() => {
-              const res = exportEquipmentDetailPdf(
-                {
-                  equipment,
-                  relatedWorkOrders,
-                  relatedActivities,
-                  attachments: attachments ?? [],
-                  auditHistory,
-                  userNameMap,
-                },
-                emitterFromSession(session),
-              );
-              showToast(`Ficha técnica ${res.fileName} emitida em PDF.`, 'success');
+            onExportPdf={async () => {
+              try {
+                const res = await exportEquipmentDetailPdf(
+                  {
+                    equipment,
+                    parentEquipment,
+                    subAssets,
+                    relatedWorkOrders,
+                    relatedActivities,
+                    attachments: attachments ?? [],
+                    auditHistory,
+                    userNameMap,
+                  },
+                  emitterFromSession(session),
+                );
+                showToast(
+                  `Ficha técnica ${res.fileName} salva na ${res.savedLocation}.`,
+                  'success',
+                );
+              } catch (err) {
+                showToast(
+                  err instanceof Error ? err.message : 'Erro ao salvar ficha PDF na pasta Downloads.',
+                  'error',
+                );
+              }
             }}
           />
           {canEdit && (
@@ -236,6 +304,16 @@ export const EquipmentDetailPage: React.FC = () => {
           </div>
         )}
       </section>
+
+      {/* Sub-ativos vinculados (hierarquia de ativos) */}
+      <SubAssetsSection
+        session={session}
+        parentEquipment={equipment}
+        subAssets={subAssets}
+        allEquipment={allEquipment}
+        canCreate={canCreate}
+        canEdit={canEdit}
+      />
 
       {/* Fotos e leituras OCR do equipamento */}
       <PhotoGallerySection
@@ -388,9 +466,12 @@ export const EquipmentDetailPage: React.FC = () => {
       <ConfirmDeleteModal
         open={deleteOpen}
         title={`Excluir equipamento ${equipment.code}`}
-        description="O equipamento será ocultado das listas ativas e seus vínculos com atividades serão removidos logicamente na mesma transação. O histórico de auditoria será preservado."
-        affectedLabel="Atividades ativas que perderão o vínculo com este equipamento:"
-        affectedItems={relatedActivities.map((a) => `${a.title} (${a.status})`)}
+        description="O equipamento será ocultado das listas ativas e seus vínculos com atividades serão removidos logicamente na mesma transação. Eventuais sub-ativos vinculados serão preservados como equipamentos principais. O histórico de auditoria será mantido."
+        affectedLabel="Registros impactados pela exclusão deste equipamento:"
+        affectedItems={[
+          ...subAssets.map((s) => `Sub-ativo desvinculado: ${s.code} — ${s.name}`),
+          ...relatedActivities.map((a) => `Atividade: ${a.title} (${a.status})`),
+        ]}
         onConfirm={handleConfirmDelete}
         onClose={() => setDeleteOpen(false)}
       />

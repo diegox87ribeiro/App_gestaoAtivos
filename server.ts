@@ -104,6 +104,7 @@ const syncPayloadSchema = z.object({
     .array(
       z.object({
         ...baseRecordSchema,
+        parentEquipmentId: z.string().nullable().optional(),
         code: z.string(),
         tag: z.string(),
         name: z.string(),

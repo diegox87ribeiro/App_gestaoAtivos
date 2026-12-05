@@ -47,6 +47,15 @@ export const repositories = {
   equipment: {
     listActive: (database: IMSDatabase = db): Promise<Equipment[]> =>
       database.equipment.filter((e) => !e.deletedAt).toArray(),
+    listActiveByParent: (
+      parentEquipmentId: string,
+      database: IMSDatabase = db
+    ): Promise<Equipment[]> =>
+      database.equipment
+        .where('parentEquipmentId')
+        .equals(parentEquipmentId)
+        .filter((e) => !e.deletedAt)
+        .toArray(),
     getById: (id: string, database: IMSDatabase = db): Promise<Equipment | undefined> =>
       database.equipment.get(id),
     findActiveByCode: async (

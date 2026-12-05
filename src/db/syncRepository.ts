@@ -79,6 +79,7 @@ export interface CloudCustomRoleRecord extends CloudBaseRecord {
 }
 
 export interface CloudEquipmentRecord extends CloudBaseRecord {
+  parentEquipmentId?: string | null;
   code: string;
   tag: string;
   name: string;
@@ -623,10 +624,15 @@ export async function pushWorkspaceSnapshot(
         if (!(await recordConflictOrSkip('equipment', item, eqMap.get(item.id)))) continue;
         await tx
           .insert(imsEquipment)
-          .values({ ownerUid, ...item })
+          .values({
+            ownerUid,
+            ...item,
+            parentEquipmentId: item.parentEquipmentId ?? null,
+          })
           .onConflictDoUpdate({
             target: [imsEquipment.ownerUid, imsEquipment.id],
             set: {
+              parentEquipmentId: item.parentEquipmentId ?? null,
               code: item.code,
               tag: item.tag,
               name: item.name,
@@ -1023,10 +1029,15 @@ export async function resolveConflictOnServer(
           const rec = parsed as unknown as CloudEquipmentRecord;
           await tx
             .insert(imsEquipment)
-            .values({ ownerUid, ...rec })
+            .values({
+              ownerUid,
+              ...rec,
+              parentEquipmentId: rec.parentEquipmentId ?? null,
+            })
             .onConflictDoUpdate({
               target: [imsEquipment.ownerUid, imsEquipment.id],
               set: {
+                parentEquipmentId: rec.parentEquipmentId ?? null,
                 code: rec.code,
                 tag: rec.tag,
                 name: rec.name,

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Edit3, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
 import { PhotoGallerySection } from '../../components/shared/PhotoGallerySection';
+import { ReportExportActions } from '../../components/shared/ReportExportActions';
 import { EmptyState, LoadingState } from '../../components/ui/EmptyState';
 import { ConfirmDeleteModal, Modal } from '../../components/ui/Modal';
 import { ActivityStatusText, PriorityText } from '../../components/ui/StatusDisplay';
@@ -28,6 +29,11 @@ import {
   useAttachmentsByRecord,
   useUserDirectory,
 } from '../../services/queries';
+import {
+  emitterFromSession,
+  exportActivityDetailCsv,
+  exportActivityDetailPdf,
+} from '../../services/reportExportService';
 
 export const ActivityDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -258,6 +264,61 @@ export const ActivityDetailPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <ReportExportActions
+            testIdPrefix="activity-detail-export"
+            csvLabel="CSV"
+            pdfLabel="Relatório PDF"
+            onExportCsv={async () => {
+              try {
+                const res = await exportActivityDetailCsv({
+                  activity,
+                  workOrder,
+                  linkedEquipment,
+                  subactivities,
+                  userNameMap,
+                  photoCount: attachments.length,
+                });
+                showToast(
+                  `Planilha ${res.fileName} salva na ${res.savedLocation} (${res.rowCount} linha(s)).`,
+                  'success',
+                );
+              } catch (err) {
+                showToast(
+                  err instanceof Error
+                    ? err.message
+                    : 'Erro ao salvar relatório CSV na pasta Downloads.',
+                  'error',
+                );
+              }
+            }}
+            onExportPdf={async () => {
+              try {
+                const res = await exportActivityDetailPdf(
+                  {
+                    activity,
+                    workOrder,
+                    linkedEquipment,
+                    subactivities,
+                    attachments,
+                    auditHistory,
+                    userNameMap,
+                  },
+                  emitterFromSession(session),
+                );
+                showToast(
+                  `Relatório PDF ${res.fileName} salvo na ${res.savedLocation}.`,
+                  'success',
+                );
+              } catch (err) {
+                showToast(
+                  err instanceof Error
+                    ? err.message
+                    : 'Erro ao salvar relatório PDF na pasta Downloads.',
+                  'error',
+                );
+              }
+            }}
+          />
           {canEdit && (
             <Link
               to={`/activities/${activity.id}/edit`}

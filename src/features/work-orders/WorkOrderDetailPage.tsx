@@ -17,6 +17,7 @@ import {
   type WorkOrderStatus,
 } from '../../domain/enums';
 import { hasPermission } from '../../domain/permissions';
+import { buildActivitiesReportDataset } from '../../domain/reportFormatters';
 import {
   formatDateBR,
   formatDateTimeBR,
@@ -27,6 +28,7 @@ import type { Activity } from '../../domain/types';
 import { useUserDirectory, useWorkOrderDetail } from '../../services/queries';
 import {
   emitterFromSession,
+  exportTableToCsv,
   exportWorkOrderDetailPdf,
 } from '../../services/reportExportService';
 import {
@@ -136,19 +138,62 @@ export const WorkOrderDetailPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <ReportExportActions
             testIdPrefix="work-order-detail-export"
+            csvLabel="CSV Atividades"
             pdfLabel="Relatório PDF"
-            onExportPdf={() => {
-              const res = exportWorkOrderDetailPdf(
-                {
-                  workOrder,
-                  activities,
-                  computedProgress,
-                  auditHistory,
-                  userNameMap,
-                },
-                emitterFromSession(session),
-              );
-              showToast(`Relatório da OT ${res.fileName} emitido em PDF.`, 'success');
+            onExportCsv={
+              activities.length > 0
+                ? async () => {
+                    try {
+                      const woLookup = new Map([[workOrder.id, workOrder]]);
+                      const ds = buildActivitiesReportDataset(
+                        activities,
+                        woLookup,
+                        userNameMap,
+                        new Map(),
+                        {
+                          appliedFilters: [
+                            { label: 'OT', value: workOrder.provisionalNumber },
+                          ],
+                        },
+                      );
+                      const res = await exportTableToCsv(ds);
+                      showToast(
+                        `CSV ${res.fileName} salvo na ${res.savedLocation} (${res.rowCount} atividade(s)).`,
+                        'success',
+                      );
+                    } catch (err) {
+                      showToast(
+                        err instanceof Error
+                          ? err.message
+                          : 'Erro ao salvar CSV de atividades na pasta Downloads.',
+                        'error',
+                      );
+                    }
+                  }
+                : undefined
+            }
+            onExportPdf={async () => {
+              try {
+                const res = await exportWorkOrderDetailPdf(
+                  {
+                    workOrder,
+                    activities,
+                    computedProgress,
+                    auditHistory,
+                    userNameMap,
+                  },
+                  emitterFromSession(session),
+                );
+                showToast(
+                  `Relatório da OT ${res.fileName} salvo na ${res.savedLocation}.`,
+                  'success',
+                );
+              } catch (err) {
+                showToast(
+                  err instanceof Error ? err.message : 'Erro ao salvar relatório PDF na pasta Downloads.',
+                  'error',
+                );
+              }
             }}
           />
           {canCreateActivity && (

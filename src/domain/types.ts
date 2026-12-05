@@ -74,6 +74,7 @@ export interface CustomRole extends BaseEntity {
 }
 
 export interface Equipment extends BaseEntity {
+  parentEquipmentId?: string | null;
   code: string;
   tag: string;
   name: string;

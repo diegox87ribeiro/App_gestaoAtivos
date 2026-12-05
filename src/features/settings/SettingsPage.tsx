@@ -1,19 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Cloud,
   CloudOff,
   Database,
+  Download,
   HardDrive,
   LogOut,
   PlayCircle,
   RefreshCw,
   ShieldAlert,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
 import { useCloudAuth } from '../../app/CloudAuthContext';
 import { LoadingState } from '../../components/ui/EmptyState';
+import { Modal } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/ToastProvider';
 import {
   APP_VERSION,
@@ -25,6 +28,12 @@ import { hasPermission } from '../../domain/permissions';
 import { formatDateTimeBR } from '../../domain/rules';
 import { PWAInstallButton } from '../../pwa/PWAInstallButton';
 import { authProvider, LOCAL_LOGIN_DISCLAIMER } from '../../services/AuthProvider';
+import {
+  exportFullBackup,
+  importFullBackup,
+  parseAndValidateBackupJson,
+  type ParsedBackupBundle,
+} from '../../services/backupService';
 import { settingsService } from '../../services/DashboardService';
 import {
   useAppSettings,
@@ -42,7 +51,7 @@ function formatBytes(bytes: number | null): string {
 }
 
 export const SettingsPage: React.FC = () => {
-  const { session } = useAuth();
+  const { session, refreshSession } = useAuth();
   const {
     cloudUser,
     syncing,
@@ -60,6 +69,14 @@ export const SettingsPage: React.FC = () => {
 
   const [sessionHours, setSessionHours] = useState(12);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+
+  // Local JSON Backup & Restore state
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [pendingBackup, setPendingBackup] = useState<{
+    fileName: string;
+    bundle: ParsedBackupBundle;
+  } | null>(null);
+  const [importMode, setImportMode] = useState<'replace' | 'merge'>('replace');
 
   useEffect(() => {
     if (settings) {
@@ -145,6 +162,67 @@ export const SettingsPage: React.FC = () => {
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Erro ao remover dados demonstrativos.',
+        'error'
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleExportLocalBackup = async () => {
+    setBusyAction('backup-export');
+    try {
+      const res = await exportFullBackup(session);
+      showToast(
+        `Backup ${res.fileName} salvo na ${res.savedLocation} (${res.summary.totalRecords} registro(s), ${formatBytes(res.sizeBytes)}).`,
+        'success'
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Erro ao exportar backup local.',
+        'error'
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSelectBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const bundle = parseAndValidateBackupJson(text);
+      setImportMode('replace');
+      setPendingBackup({ fileName: file.name, bundle });
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Arquivo de backup inválido.',
+        'error'
+      );
+    }
+  };
+
+  const handleConfirmImportBackup = async () => {
+    if (!pendingBackup) return;
+    setBusyAction('backup-import');
+    try {
+      const res = await importFullBackup(pendingBackup.bundle, {
+        mode: importMode,
+        preserveCurrentSession: true,
+      });
+      await refreshSession();
+      setPendingBackup(null);
+      showToast(
+        res.sessionCleared
+          ? `Backup restaurado (${res.importedRecords} registro(s)). Faça login com o usuário restaurado.`
+          : `Backup importado com sucesso (${res.importedRecords} registro(s) carregado(s)).`,
+        'success'
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Erro ao restaurar backup.',
         'error'
       );
     } finally {
@@ -258,6 +336,69 @@ export const SettingsPage: React.FC = () => {
             <span>{syncError}</span>
           </div>
         )}
+      </section>
+
+      {/* Backup e Restauração Local (.json) — 100% offline */}
+      <section
+        data-testid="local-backup-settings-card"
+        className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <Database className="mt-0.5 h-5 w-5 shrink-0 text-[#0E5A6D]" aria-hidden="true" />
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Backup e Restauração Local (.json)
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Exporte todos os dados do IMS (equipamentos, sub-ativos, OTs, atividades, fotos,
+                equipes, usuários e auditoria) para a pasta Downloads. Em caso de desinstalação e
+                reinstalação, importe o arquivo para recuperar tudo rapidamente — mesmo offline.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleExportLocalBackup()}
+              disabled={busyAction !== null}
+              data-testid="export-backup-btn"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0E5A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#0B4A5B] disabled:opacity-50"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {busyAction === 'backup-export'
+                  ? 'Exportando...'
+                  : 'Exportar backup (.json)'}
+              </span>
+            </button>
+
+            {isAdmin && (
+              <>
+                <input
+                  ref={backupFileInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={(e) => void handleSelectBackupFile(e)}
+                  data-testid="import-backup-input"
+                  aria-label="Selecionar arquivo de backup JSON para importar"
+                  className="sr-only"
+                />
+                <button
+                  type="button"
+                  onClick={() => backupFileInputRef.current?.click()}
+                  disabled={busyAction !== null}
+                  data-testid="import-backup-btn"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <Upload className="h-4 w-4 text-[#0E5A6D]" aria-hidden="true" />
+                  <span>Importar backup (.json)</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
       </section>
 
       {/* Aviso permanente de login local */}
@@ -493,6 +634,123 @@ export const SettingsPage: React.FC = () => {
           </div>
         )}
       </section>
+
+      {/* Modal de confirmação de importação de backup */}
+      <Modal
+        open={Boolean(pendingBackup)}
+        title="Confirmar importação de backup local"
+        onClose={() => {
+          if (busyAction !== 'backup-import') setPendingBackup(null);
+        }}
+        maxWidthClass="max-w-lg"
+      >
+        {pendingBackup && (
+          <div className="space-y-4">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700 space-y-1">
+              <p>
+                <span className="font-semibold text-slate-900">Arquivo:</span>{' '}
+                <span className="font-mono">{pendingBackup.fileName}</span>
+              </p>
+              <p>
+                <span className="font-semibold text-slate-900">Exportado em:</span>{' '}
+                {formatDateTimeBR(pendingBackup.bundle.payload.exportedAt)}
+                {pendingBackup.bundle.payload.exportedBy
+                  ? ` por ${pendingBackup.bundle.payload.exportedBy.fullName}`
+                  : ''}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="rounded-lg border border-slate-200 p-2.5">
+                <p className="text-[11px] text-slate-500">Equipamentos</p>
+                <p className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">
+                  {pendingBackup.bundle.summary.rootEquipment}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 p-2.5">
+                <p className="text-[11px] text-slate-500">Sub-ativos</p>
+                <p className="mt-0.5 text-base font-bold text-[#0E5A6D] tabular-nums">
+                  {pendingBackup.bundle.summary.subAssets}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 p-2.5">
+                <p className="text-[11px] text-slate-500">OTs / Ativ.</p>
+                <p className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">
+                  {pendingBackup.bundle.summary.workOrders} /{' '}
+                  {pendingBackup.bundle.summary.activities}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 p-2.5">
+                <p className="text-[11px] text-slate-500">Usuários / Fotos</p>
+                <p className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">
+                  {pendingBackup.bundle.summary.activeUsers} /{' '}
+                  {pendingBackup.bundle.summary.attachments}
+                </p>
+              </div>
+            </div>
+
+            <fieldset className="space-y-2">
+              <legend className="text-xs font-semibold text-slate-800">
+                Modo de restauração
+              </legend>
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 p-3 hover:bg-slate-50">
+                <input
+                  type="radio"
+                  name="backup-import-mode"
+                  value="replace"
+                  checked={importMode === 'replace'}
+                  onChange={() => setImportMode('replace')}
+                  className="mt-0.5"
+                />
+                <span className="text-xs text-slate-700">
+                  <strong className="block text-slate-900">
+                    Substituir dados atuais (Restauração completa)
+                  </strong>
+                  Limpa a base local e restaura exatamente o conteúdo do arquivo de backup. Ideal
+                  após reinstalar o aplicativo.
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 p-3 hover:bg-slate-50">
+                <input
+                  type="radio"
+                  name="backup-import-mode"
+                  value="merge"
+                  checked={importMode === 'merge'}
+                  onChange={() => setImportMode('merge')}
+                  className="mt-0.5"
+                />
+                <span className="text-xs text-slate-700">
+                  <strong className="block text-slate-900">Mesclar com dados atuais</strong>
+                  Mantém registros locais existentes e adiciona ou atualiza registros presentes no
+                  arquivo de backup.
+                </span>
+              </label>
+            </fieldset>
+
+            <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={busyAction === 'backup-import'}
+                onClick={() => setPendingBackup(null)}
+                className="min-h-[42px] rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={busyAction === 'backup-import'}
+                onClick={() => void handleConfirmImportBackup()}
+                data-testid="confirm-import-backup-btn"
+                className="min-h-[42px] rounded-lg bg-[#0E5A6D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4A5B] disabled:opacity-50"
+              >
+                {busyAction === 'backup-import'
+                  ? 'Restaurando dados...'
+                  : 'Confirmar restauração'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

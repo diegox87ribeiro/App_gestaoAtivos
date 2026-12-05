@@ -58,6 +58,7 @@ export const imsEquipment = pgTable(
       .notNull()
       .references(() => users.uid, { onDelete: 'cascade' }),
     id: text('id').notNull(),
+    parentEquipmentId: text('parent_equipment_id'),
     code: text('code').notNull(),
     tag: text('tag').notNull().default(''),
     name: text('name').notNull(),
@@ -84,6 +85,7 @@ export const imsEquipment = pgTable(
   (table) => [
     primaryKey({ columns: [table.ownerUid, table.id] }),
     index('idx_ims_equipment_owner_code').on(table.ownerUid, table.code),
+    index('idx_ims_equipment_owner_parent').on(table.ownerUid, table.parentEquipmentId),
   ]
 );
 

@@ -129,39 +129,56 @@ export const WorkOrderListPage: React.FC = () => {
           <ReportExportActions
             testIdPrefix="work-orders-export"
             disabled={filtered.length === 0}
-            onExportCsv={() => {
-              const filters: Array<{ label: string; value: string }> = [];
-              if (statusFilter) filters.push({ label: 'Status', value: statusFilter });
-              if (priorityFilter) filters.push({ label: 'Prioridade', value: priorityFilter });
-              if (typeFilter) filters.push({ label: 'Tipo', value: typeFilter });
-              if (responsibleFilter) {
-                filters.push({
-                  label: 'Responsável',
-                  value: userNameMap.get(responsibleFilter) ?? responsibleFilter,
+            onExportCsv={async () => {
+              try {
+                const filters: Array<{ label: string; value: string }> = [];
+                if (statusFilter) filters.push({ label: 'Status', value: statusFilter });
+                if (priorityFilter) filters.push({ label: 'Prioridade', value: priorityFilter });
+                if (typeFilter) filters.push({ label: 'Tipo', value: typeFilter });
+                if (responsibleFilter) {
+                  filters.push({
+                    label: 'Responsável',
+                    value: userNameMap.get(responsibleFilter) ?? responsibleFilter,
+                  });
+                }
+                const ds = buildWorkOrdersReportDataset(filtered, activities, userNameMap, {
+                  appliedFilters: filters,
                 });
+                const res = await exportTableToCsv(ds);
+                showToast(
+                  `CSV ${res.fileName} salvo na ${res.savedLocation} (${res.rowCount} OT(s)).`,
+                  'success',
+                );
+              } catch (err) {
+                showToast(
+                  err instanceof Error ? err.message : 'Erro ao salvar CSV na pasta Downloads.',
+                  'error',
+                );
               }
-              const ds = buildWorkOrdersReportDataset(filtered, activities, userNameMap, {
-                appliedFilters: filters,
-              });
-              const res = exportTableToCsv(ds);
-              showToast(`CSV ${res.fileName} exportado (${res.rowCount} OT(s)).`, 'success');
             }}
-            onExportPdf={() => {
-              const filters: Array<{ label: string; value: string }> = [];
-              if (statusFilter) filters.push({ label: 'Status', value: statusFilter });
-              if (priorityFilter) filters.push({ label: 'Prioridade', value: priorityFilter });
-              if (typeFilter) filters.push({ label: 'Tipo', value: typeFilter });
-              if (responsibleFilter) {
-                filters.push({
-                  label: 'Responsável',
-                  value: userNameMap.get(responsibleFilter) ?? responsibleFilter,
+            onExportPdf={async () => {
+              try {
+                const filters: Array<{ label: string; value: string }> = [];
+                if (statusFilter) filters.push({ label: 'Status', value: statusFilter });
+                if (priorityFilter) filters.push({ label: 'Prioridade', value: priorityFilter });
+                if (typeFilter) filters.push({ label: 'Tipo', value: typeFilter });
+                if (responsibleFilter) {
+                  filters.push({
+                    label: 'Responsável',
+                    value: userNameMap.get(responsibleFilter) ?? responsibleFilter,
+                  });
+                }
+                const ds = buildWorkOrdersReportDataset(filtered, activities, userNameMap, {
+                  appliedFilters: filters,
                 });
+                const res = await exportTableToPdf(ds, emitterFromSession(session));
+                showToast(`PDF ${res.fileName} salvo na ${res.savedLocation}.`, 'success');
+              } catch (err) {
+                showToast(
+                  err instanceof Error ? err.message : 'Erro ao salvar PDF na pasta Downloads.',
+                  'error',
+                );
               }
-              const ds = buildWorkOrdersReportDataset(filtered, activities, userNameMap, {
-                appliedFilters: filters,
-              });
-              const res = exportTableToPdf(ds, emitterFromSession(session));
-              showToast(`PDF ${res.fileName} emitido com sucesso.`, 'success');
             }}
           />
 

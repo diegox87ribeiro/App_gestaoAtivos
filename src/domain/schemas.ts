@@ -69,6 +69,12 @@ export const resetPasswordSchema = z
   });
 
 export const equipmentSchema = z.object({
+  parentEquipmentId: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
   code: z.string().trim().min(2, 'Código obrigatório (mínimo 2 caracteres).'),
   tag: z.string().trim().default(''),
   name: z.string().trim().min(2, 'Nome do equipamento obrigatório.'),

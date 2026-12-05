@@ -3,17 +3,20 @@ import autoTable from 'jspdf-autotable';
 import { encodeCode128 } from '../domain/code128';
 import { ATTACHMENT_CATEGORY_LABELS, OPERATION_LABELS } from '../domain/enums';
 import {
+  buildActivityDetailCsvDataset,
   buildCsvContent,
   formatExportTimestampSlug,
   type ReportTableDataset,
 } from '../domain/reportFormatters';
-import { formatDateBR, formatDateTimeBR } from '../domain/rules';
+import { formatDateBR, formatDateTimeBR, isActivityOverdue } from '../domain/rules';
+import { saveFileToDownloads } from './fileDownloadService';
 import type {
   Activity,
   AuditLog,
   Equipment,
   LocalSession,
   MediaAttachment,
+  Subactivity,
   WorkOrder,
 } from '../domain/types';
 
@@ -37,33 +40,27 @@ export function emitterFromSession(session: LocalSession): PdfEmitterMeta {
   };
 }
 
-function triggerBlobDownload(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  link.rel = 'noopener';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
-
 /**
- * Exports any report dataset as a UTF-8 BOM CSV file (Brazilian Excel semicolon default or comma).
+ * Exports any report dataset as a UTF-8 BOM CSV file (Brazilian Excel semicolon default or comma)
+ * and saves directly to the device Downloads folder (Android native MediaStore / Capacitor / Web).
  */
-export function exportTableToCsv(
+export async function exportTableToCsv(
   dataset: ReportTableDataset,
   options?: { delimiter?: ';' | ',' },
-): { fileName: string; rowCount: number } {
+): Promise<{ fileName: string; rowCount: number; savedLocation: string }> {
   const csv = buildCsvContent(dataset.headers, dataset.rows, {
     delimiter: options?.delimiter ?? ';',
     includeBom: true,
   });
   const fileName = `${dataset.fileBaseName}.csv`;
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  triggerBlobDownload(blob, fileName);
-  return { fileName, rowCount: dataset.rows.length };
+  const mimeType = 'text/csv;charset=utf-8';
+  const blob = new Blob([csv], { type: mimeType });
+  const saved = await saveFileToDownloads(blob, fileName, mimeType);
+  return {
+    fileName: saved.fileName,
+    rowCount: dataset.rows.length,
+    savedLocation: saved.savedLocation,
+  };
 }
 
 function drawPdfHeader(
@@ -157,10 +154,10 @@ function drawSummaryStrip(
 /**
  * Exports a tabular report dataset to a professionally formatted multi-page PDF.
  */
-export function exportTableToPdf(
+export async function exportTableToPdf(
   dataset: ReportTableDataset,
   meta: PdfEmitterMeta,
-): { fileName: string; rowCount: number } {
+): Promise<{ fileName: string; rowCount: number; savedLocation: string }> {
   const orientation = dataset.headers.length >= 7 ? 'landscape' : 'portrait';
   const doc = new jsPDF({ orientation, unit: 'mm', format: 'a4' });
 
@@ -211,8 +208,12 @@ export function exportTableToPdf(
 
   const fileName = `${dataset.fileBaseName}.pdf`;
   const pdfBlob = doc.output('blob');
-  triggerBlobDownload(pdfBlob, fileName);
-  return { fileName, rowCount: dataset.rows.length };
+  const saved = await saveFileToDownloads(pdfBlob, fileName, 'application/pdf');
+  return {
+    fileName: saved.fileName,
+    rowCount: dataset.rows.length,
+    savedLocation: saved.savedLocation,
+  };
 }
 
 /**
@@ -248,7 +249,7 @@ function drawCode128VectorOnPdf(
  * Generates an executive PDF technical dossier for a single Equipment asset,
  * including vector Code 128 barcode, specs, related OTs/activities, and attached photos.
  */
-export function exportEquipmentDetailPdf(
+export async function exportEquipmentDetailPdf(
   params: {
     equipment: Equipment;
     relatedWorkOrders: WorkOrder[];
@@ -256,9 +257,11 @@ export function exportEquipmentDetailPdf(
     attachments: MediaAttachment[];
     auditHistory: AuditLog[];
     userNameMap: Map<string, string>;
+    parentEquipment?: Equipment | null;
+    subAssets?: Equipment[];
   },
   meta: PdfEmitterMeta,
-): { fileName: string } {
+): Promise<{ fileName: string; savedLocation: string }> {
   const {
     equipment,
     relatedWorkOrders,
@@ -266,6 +269,8 @@ export function exportEquipmentDetailPdf(
     attachments,
     auditHistory,
     userNameMap,
+    parentEquipment = null,
+    subAssets = [],
   } = params;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -299,6 +304,11 @@ export function exportEquipmentDetailPdf(
 
   const leftFields: Array<[string, string]> = [
     ['Código / TAG', `${equipment.code || '—'}  |  TAG: ${equipment.tag || '—'}`],
+    ...(parentEquipment
+      ? ([['Equipamento Pai', `${parentEquipment.code} — ${parentEquipment.name}`]] as Array<
+          [string, string]
+        >)
+      : []),
     ['Fabricante / Modelo', [equipment.manufacturer, equipment.model].filter(Boolean).join(' · ') || '—'],
     ['Nº de Série', equipment.serialNumber || '—'],
     ['Linha / Setor', [equipment.productionLine, equipment.sector].filter(Boolean).join(' · ') || '—'],
@@ -333,6 +343,34 @@ export function exportEquipmentDetailPdf(
     const wrapped = doc.splitTextToSize(equipment.description, pageWidth - 28);
     doc.text(wrapped, 14, y);
     y += wrapped.length * 4 + 4;
+  }
+
+  // Linked Sub-assets (Hierarchy)
+  if (subAssets.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(...SLATE_900);
+    doc.text(`Sub-ativos Vinculados (${subAssets.length})`, 14, y);
+
+    autoTable(doc, {
+      startY: y + 2.5,
+      head: [['Código', 'TAG', 'Nome', 'Fabricante / Modelo', 'Status']],
+      body: subAssets.map((sub) => [
+        sub.code,
+        sub.tag || '—',
+        sub.name,
+        [sub.manufacturer, sub.model].filter(Boolean).join(' · ') || '—',
+        sub.status,
+      ]),
+      margin: { left: 14, right: 14, bottom: 18 },
+      theme: 'grid',
+      styles: { fontSize: 8, cellPadding: 2, textColor: SLATE_900, lineColor: SLATE_200 },
+      headStyles: { fillColor: IMS_TEAL, textColor: [255, 255, 255] },
+      alternateRowStyles: { fillColor: SLATE_50 },
+    });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    y = ((doc as any).lastAutoTable?.finalY ?? y + 20) + 8;
   }
 
   // Related Work Orders
@@ -463,15 +501,15 @@ export function exportEquipmentDetailPdf(
 
   applyPdfFooters(doc, fileBase);
   const fileName = `${fileBase}.pdf`;
-  triggerBlobDownload(doc.output('blob'), fileName);
-  return { fileName };
+  const saved = await saveFileToDownloads(doc.output('blob'), fileName, 'application/pdf');
+  return { fileName: saved.fileName, savedLocation: saved.savedLocation };
 }
 
 /**
  * Generates an executive PDF dossier for a single Work Order (OT),
  * consolidating metadata, calculated progress, all activities, and audit history.
  */
-export function exportWorkOrderDetailPdf(
+export async function exportWorkOrderDetailPdf(
   params: {
     workOrder: WorkOrder;
     activities: Activity[];
@@ -480,7 +518,7 @@ export function exportWorkOrderDetailPdf(
     userNameMap: Map<string, string>;
   },
   meta: PdfEmitterMeta,
-): { fileName: string } {
+): Promise<{ fileName: string; savedLocation: string }> {
   const { workOrder, activities, computedProgress, auditHistory, userNameMap } = params;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -613,6 +651,276 @@ export function exportWorkOrderDetailPdf(
 
   applyPdfFooters(doc, fileBase);
   const fileName = `${fileBase}.pdf`;
-  triggerBlobDownload(doc.output('blob'), fileName);
-  return { fileName };
+  const saved = await saveFileToDownloads(doc.output('blob'), fileName, 'application/pdf');
+  return { fileName: saved.fileName, savedLocation: saved.savedLocation };
+}
+
+/**
+ * Exports a single Activity (with linked equipment and subactivities) to a UTF-8 BOM CSV file
+ * saved directly to the device Downloads folder.
+ */
+export async function exportActivityDetailCsv(
+  params: {
+    activity: Activity;
+    workOrder: WorkOrder | null;
+    linkedEquipment: Equipment[];
+    subactivities: Subactivity[];
+    userNameMap: Map<string, string>;
+    photoCount?: number;
+  },
+  options?: { delimiter?: ';' | ',' },
+): Promise<{ fileName: string; rowCount: number; savedLocation: string }> {
+  const dataset = buildActivityDetailCsvDataset(params);
+  return exportTableToCsv(dataset, options);
+}
+
+/**
+ * Generates an executive PDF report for a single Activity, consolidating OT metadata,
+ * progress, linked equipment, subactivities, photographic evidence, and audit history,
+ * saved directly to the device Downloads folder.
+ */
+export async function exportActivityDetailPdf(
+  params: {
+    activity: Activity;
+    workOrder: WorkOrder | null;
+    linkedEquipment: Equipment[];
+    subactivities: Subactivity[];
+    attachments: MediaAttachment[];
+    auditHistory: AuditLog[];
+    userNameMap: Map<string, string>;
+  },
+  meta: PdfEmitterMeta,
+): Promise<{ fileName: string; savedLocation: string }> {
+  const {
+    activity,
+    workOrder,
+    linkedEquipment,
+    subactivities,
+    attachments,
+    auditHistory,
+    userNameMap,
+  } = params;
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const slug = (workOrder?.provisionalNumber || activity.id.slice(0, 8)).replace(
+    /[^a-zA-Z0-9_-]/g,
+    '_',
+  );
+  const fileBase = `ims-atividade-${slug}-${formatExportTimestampSlug()}`;
+
+  const overdue = isActivityOverdue(activity);
+  const deadlineLabel =
+    activity.status === 'Concluída'
+      ? 'Concluída'
+      : activity.status === 'Cancelada'
+        ? 'Cancelada'
+        : overdue
+          ? 'Atrasada'
+          : 'No prazo';
+
+  let y = drawPdfHeader(
+    doc,
+    `Relatório de Atividade — ${activity.title}`,
+    `${workOrder ? `OT ${workOrder.provisionalNumber} — ${workOrder.title}` : 'Atividade operacional'} · Situação: ${deadlineLabel}`,
+    meta,
+  );
+
+  y = drawSummaryStrip(
+    doc,
+    [
+      { label: 'Status', value: activity.status },
+      { label: 'Prioridade', value: activity.priority },
+      { label: 'Progresso', value: `${activity.progress}%` },
+      { label: 'Subatividades', value: String(subactivities.length) },
+    ],
+    y,
+  );
+
+  const infoRows: Array<[string, string, string, string]> = [
+    [
+      'Responsável',
+      userNameMap.get(activity.responsibleId) ?? '—',
+      'Ordem de Trabalho',
+      workOrder ? workOrder.provisionalNumber : '—',
+    ],
+    [
+      'Início Planejado',
+      activity.plannedStart ? formatDateBR(activity.plannedStart) : '—',
+      'Prazo Planejado',
+      activity.plannedDeadline ? formatDateBR(activity.plannedDeadline) : '—',
+    ],
+    [
+      'Início Real',
+      activity.actualStart ? formatDateTimeBR(activity.actualStart) : '—',
+      'Término Real',
+      activity.actualEnd ? formatDateTimeBR(activity.actualEnd) : '—',
+    ],
+  ];
+
+  autoTable(doc, {
+    startY: y,
+    body: infoRows,
+    margin: { left: 14, right: 14 },
+    theme: 'grid',
+    styles: { fontSize: 8, cellPadding: 2.4, textColor: SLATE_900, lineColor: SLATE_200 },
+    columnStyles: {
+      0: { fontStyle: 'bold', fillColor: SLATE_50, cellWidth: 34 },
+      2: { fontStyle: 'bold', fillColor: SLATE_50, cellWidth: 36 },
+    },
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  y = ((doc as any).lastAutoTable?.finalY ?? y + 25) + 6;
+
+  if (activity.description) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(...SLATE_900);
+    doc.text('Descrição Técnica da Atividade', 14, y);
+    y += 4.5;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...SLATE_600);
+    const wrapped = doc.splitTextToSize(activity.description, pageWidth - 28);
+    doc.text(wrapped, 14, y);
+    y += wrapped.length * 4 + 5;
+  }
+
+  // Linked equipment
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(...SLATE_900);
+  doc.text(`Equipamentos Vinculados (${linkedEquipment.length})`, 14, y);
+
+  autoTable(doc, {
+    startY: y + 2.5,
+    head: [['Código', 'TAG', 'Nome', 'Linha / Setor', 'Status']],
+    body:
+      linkedEquipment.length > 0
+        ? linkedEquipment.map((eq) => [
+            eq.code,
+            eq.tag || '—',
+            eq.name,
+            [eq.productionLine, eq.sector].filter(Boolean).join(' · ') || '—',
+            eq.status,
+          ])
+        : [['—', '—', 'Nenhum equipamento vinculado a esta atividade', '—', '—']],
+    margin: { left: 14, right: 14, bottom: 18 },
+    theme: 'grid',
+    styles: { fontSize: 8, cellPadding: 2, textColor: SLATE_900, lineColor: SLATE_200 },
+    headStyles: { fillColor: IMS_TEAL, textColor: [255, 255, 255] },
+    alternateRowStyles: { fillColor: SLATE_50 },
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  y = ((doc as any).lastAutoTable?.finalY ?? y + 20) + 8;
+
+  // Subactivities
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(...SLATE_900);
+  doc.text(`Subatividades (${subactivities.length})`, 14, y);
+
+  autoTable(doc, {
+    startY: y + 2.5,
+    head: [['Subatividade', 'Responsável', 'Status', 'Progresso', 'Prazo']],
+    body:
+      subactivities.length > 0
+        ? subactivities.map((sub) => [
+            sub.title,
+            userNameMap.get(sub.responsibleId) ?? '—',
+            sub.status,
+            `${sub.progress}%`,
+            sub.plannedDeadline ? formatDateBR(sub.plannedDeadline) : '—',
+          ])
+        : [['Nenhuma subatividade cadastrada', '—', '—', '—', '—']],
+    margin: { left: 14, right: 14, bottom: 18 },
+    theme: 'grid',
+    styles: { fontSize: 8, cellPadding: 2.2, textColor: SLATE_900, lineColor: SLATE_200 },
+    headStyles: { fillColor: IMS_TEAL, textColor: [255, 255, 255] },
+    alternateRowStyles: { fillColor: SLATE_50 },
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  y = ((doc as any).lastAutoTable?.finalY ?? y + 20) + 8;
+
+  // Embedded photos (up to 4)
+  const photoItems = attachments
+    .filter((a) => !a.deletedAt && a.dataUrl.startsWith('data:image/'))
+    .slice(0, 4);
+  if (photoItems.length > 0) {
+    if (y > 220) {
+      doc.addPage();
+      y = 20;
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(...SLATE_900);
+    doc.text(`Evidências Fotográficas (${photoItems.length})`, 14, y);
+    y += 4;
+
+    const thumbW = 86;
+    const thumbH = 54;
+    photoItems.forEach((item, idx) => {
+      const col = idx % 2;
+      if (col === 0 && idx > 0) y += thumbH + 12;
+      if (y + thumbH + 10 > 275) {
+        doc.addPage();
+        y = 20;
+      }
+      const x = 14 + col * (thumbW + 10);
+      doc.setDrawColor(...SLATE_200);
+      doc.roundedRect(x, y, thumbW, thumbH + 8, 1.5, 1.5, 'S');
+      try {
+        const format = item.dataUrl.includes('image/png') ? 'PNG' : 'JPEG';
+        doc.addImage(item.dataUrl, format, x + 2, y + 2, thumbW - 4, thumbH - 4, undefined, 'FAST');
+      } catch {
+        // Skip corrupt image silently
+      }
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...SLATE_600);
+      const cap = item.caption || ATTACHMENT_CATEGORY_LABELS[item.category];
+      doc.text(cap.slice(0, 48), x + 2.5, y + thumbH + 5);
+    });
+    y += thumbH + 14;
+  }
+
+  // Audit history summary (latest 10)
+  if (auditHistory.length > 0) {
+    if (y > 235) {
+      doc.addPage();
+      y = 20;
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(...SLATE_900);
+    doc.text(
+      `Histórico de Auditoria (${Math.min(10, auditHistory.length)} de ${auditHistory.length})`,
+      14,
+      y,
+    );
+
+    autoTable(doc, {
+      startY: y + 2.5,
+      head: [['Data/Hora', 'Operação', 'Usuário', 'Justificativa']],
+      body: auditHistory.slice(0, 10).map((log) => [
+        formatDateTimeBR(log.timestamp),
+        OPERATION_LABELS[log.operation],
+        userNameMap.get(log.userId) ?? log.userId.slice(0, 8),
+        log.justification || '—',
+      ]),
+      margin: { left: 14, right: 14, bottom: 18 },
+      theme: 'grid',
+      styles: { fontSize: 7.5, cellPadding: 2, textColor: SLATE_900, lineColor: SLATE_200 },
+      headStyles: { fillColor: IMS_TEAL, textColor: [255, 255, 255] },
+      alternateRowStyles: { fillColor: SLATE_50 },
+    });
+  }
+
+  applyPdfFooters(doc, fileBase);
+  const fileName = `${fileBase}.pdf`;
+  const saved = await saveFileToDownloads(doc.output('blob'), fileName, 'application/pdf');
+  return { fileName: saved.fileName, savedLocation: saved.savedLocation };
 }

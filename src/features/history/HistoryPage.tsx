@@ -97,15 +97,32 @@ export const HistoryPage: React.FC = () => {
         <ReportExportActions
           testIdPrefix="history-export"
           disabled={logs.length === 0}
-          onExportCsv={() => {
-            const ds = buildAuditHistoryReportDataset(logs, userNameMap);
-            const res = exportTableToCsv(ds);
-            showToast(`CSV ${res.fileName} exportado (${res.rowCount} evento(s)).`, 'success');
+          onExportCsv={async () => {
+            try {
+              const ds = buildAuditHistoryReportDataset(logs, userNameMap);
+              const res = await exportTableToCsv(ds);
+              showToast(
+                `CSV ${res.fileName} salvo na ${res.savedLocation} (${res.rowCount} evento(s)).`,
+                'success',
+              );
+            } catch (err) {
+              showToast(
+                err instanceof Error ? err.message : 'Erro ao salvar CSV na pasta Downloads.',
+                'error',
+              );
+            }
           }}
-          onExportPdf={() => {
-            const ds = buildAuditHistoryReportDataset(logs, userNameMap);
-            const res = exportTableToPdf(ds, emitterFromSession(session));
-            showToast(`PDF ${res.fileName} emitido com sucesso.`, 'success');
+          onExportPdf={async () => {
+            try {
+              const ds = buildAuditHistoryReportDataset(logs, userNameMap);
+              const res = await exportTableToPdf(ds, emitterFromSession(session));
+              showToast(`PDF ${res.fileName} salvo na ${res.savedLocation}.`, 'success');
+            } catch (err) {
+              showToast(
+                err instanceof Error ? err.message : 'Erro ao salvar PDF na pasta Downloads.',
+                'error',
+              );
+            }
           }}
         />
       </div>

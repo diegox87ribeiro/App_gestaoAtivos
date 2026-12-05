@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   CheckSquare,
   Cpu,
@@ -52,10 +53,19 @@ type ReportTab = 'equipment' | 'workOrders' | 'activities' | 'history';
 export const ReportsPage: React.FC = () => {
   const { session } = useAuth();
   const { showToast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const canViewHistory = session ? hasPermission(session.role, 'history', 'view') : false;
 
-  const [activeTab, setActiveTab] = useState<ReportTab>('equipment');
+  const initialTabParam = searchParams.get('tab');
+  const initialTab: ReportTab =
+    initialTabParam === 'workOrders' ||
+    initialTabParam === 'activities' ||
+    (initialTabParam === 'history' && canViewHistory)
+      ? initialTabParam
+      : 'equipment';
+
+  const [activeTab, setActiveTab] = useState<ReportTab>(initialTab);
   const [csvDelimiter, setCsvDelimiter] = useState<';' | ','>(';');
 
   // Equipment filters
@@ -72,9 +82,12 @@ export const ReportsPage: React.FC = () => {
   const [woDateTo, setWoDateTo] = useState('');
 
   // Activity filters
+  const [actWorkOrder, setActWorkOrder] = useState('');
   const [actStatus, setActStatus] = useState('');
   const [actPriority, setActPriority] = useState('');
   const [actResponsible, setActResponsible] = useState('');
+  const [actDateFrom, setActDateFrom] = useState('');
+  const [actDateTo, setActDateTo] = useState('');
   const [actOnlyOverdue, setActOnlyOverdue] = useState(false);
 
   // History filters
@@ -90,6 +103,7 @@ export const ReportsPage: React.FC = () => {
   const links = useActivityLinksList(session) ?? [];
   const users = useUserDirectory() ?? [];
   const photoCounts = useAttachmentCounts(session, 'equipment') ?? {};
+  const activityPhotoCounts = useAttachmentCounts(session, 'activities') ?? {};
   const auditLogs = useAuditLogs(canViewHistory ? session : null, {
     entity: histEntity,
     operation: histOperation,
@@ -165,6 +179,7 @@ export const ReportsPage: React.FC = () => {
       return buildEquipmentReportDataset(filtered, {
         appliedFilters: filters,
         photoCounts,
+        allEquipment: equipmentList,
       });
     }
 
@@ -208,13 +223,29 @@ export const ReportsPage: React.FC = () => {
       if (!activities) return null;
       const now = new Date();
       const filtered = activities.filter((act) => {
+        if (actWorkOrder && act.workOrderId !== actWorkOrder) return false;
         if (actStatus && act.status !== actStatus) return false;
         if (actPriority && act.priority !== actPriority) return false;
         if (actResponsible && act.responsibleId !== actResponsible) return false;
+        if (actDateFrom || actDateTo) {
+          const ref =
+            toDateOnlyString(act.plannedDeadline) ||
+            toDateOnlyString(act.plannedStart) ||
+            toDateOnlyString(act.createdAt);
+          if (!ref) return false;
+          if (actDateFrom && ref < actDateFrom) return false;
+          if (actDateTo && ref > actDateTo) return false;
+        }
         if (actOnlyOverdue && !isActivityOverdue(act, now)) return false;
         return true;
       });
       const filters: Array<{ label: string; value: string }> = [];
+      if (actWorkOrder) {
+        filters.push({
+          label: 'OT',
+          value: woMap.get(actWorkOrder)?.provisionalNumber ?? actWorkOrder,
+        });
+      }
       if (actStatus) filters.push({ label: 'Status', value: actStatus });
       if (actPriority) filters.push({ label: 'Prioridade', value: actPriority });
       if (actResponsible) {
@@ -223,9 +254,16 @@ export const ReportsPage: React.FC = () => {
           value: userNameMap.get(actResponsible) ?? actResponsible,
         });
       }
-      if (actOnlyOverdue) filters.push({ label: 'Prazo', value: 'Somente atrasadas' });
+      if (actDateFrom || actDateTo) {
+        filters.push({
+          label: 'Prazo',
+          value: `${actDateFrom || '...'} até ${actDateTo || '...'}`,
+        });
+      }
+      if (actOnlyOverdue) filters.push({ label: 'Situação', value: 'Somente atrasadas' });
       return buildActivitiesReportDataset(filtered, woMap, userNameMap, equipmentLabelByActivity, {
         appliedFilters: filters,
+        photoCounts: activityPhotoCounts,
         now,
       });
     }
@@ -249,6 +287,7 @@ export const ReportsPage: React.FC = () => {
     eqLine,
     eqStatus,
     photoCounts,
+    activityPhotoCounts,
     workOrders,
     activities,
     woStatus,
@@ -257,9 +296,12 @@ export const ReportsPage: React.FC = () => {
     woResponsible,
     woDateFrom,
     woDateTo,
+    actWorkOrder,
     actStatus,
     actPriority,
     actResponsible,
+    actDateFrom,
+    actDateTo,
     actOnlyOverdue,
     woMap,
     userNameMap,
@@ -275,14 +317,31 @@ export const ReportsPage: React.FC = () => {
   if (!session) return null;
   if (!dataset) return <LoadingState label="Preparando dados para relatório..." />;
 
-  const handleExportCsv = () => {
-    const res = exportTableToCsv(dataset, { delimiter: csvDelimiter });
-    showToast(`Planilha ${res.fileName} gerada (${res.rowCount} linha(s)).`, 'success');
+  const handleExportCsv = async () => {
+    try {
+      const res = await exportTableToCsv(dataset, { delimiter: csvDelimiter });
+      showToast(
+        `Planilha ${res.fileName} salva na ${res.savedLocation} (${res.rowCount} linha(s)).`,
+        'success',
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Erro ao salvar planilha CSV na pasta Downloads.',
+        'error',
+      );
+    }
   };
 
-  const handleExportPdf = () => {
-    const res = exportTableToPdf(dataset, emitterFromSession(session));
-    showToast(`Relatório PDF ${res.fileName} emitido com sucesso.`, 'success');
+  const handleExportPdf = async () => {
+    try {
+      const res = await exportTableToPdf(dataset, emitterFromSession(session));
+      showToast(`Relatório PDF ${res.fileName} salvo na ${res.savedLocation}.`, 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Erro ao salvar relatório PDF na pasta Downloads.',
+        'error',
+      );
+    }
   };
 
   const tabs: Array<{
@@ -309,7 +368,7 @@ export const ReportsPage: React.FC = () => {
             Central de Relatórios
           </h1>
           <p className="mt-0.5 text-sm text-slate-600">
-            Emissão 100% offline em PDF corporativo ou planilha CSV pronta para Excel.
+            Emissão 100% offline em PDF corporativo ou planilha CSV salvos diretamente na pasta Downloads.
           </p>
         </div>
 
@@ -363,7 +422,10 @@ export const ReportsPage: React.FC = () => {
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setSearchParams({ tab: tab.id }, { replace: true });
+                }}
                 data-testid={`reports-tab-${tab.id}`}
                 className={`inline-flex min-h-[42px] items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
                   active
@@ -496,55 +558,86 @@ export const ReportsPage: React.FC = () => {
         )}
 
         {activeTab === 'activities' && (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <select
-              value={actStatus}
-              onChange={(e) => setActStatus(e.target.value)}
-              aria-label="Status da atividade"
-              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-            >
-              <option value="">Todos os status</option>
-              {ACTIVITY_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-            <select
-              value={actPriority}
-              onChange={(e) => setActPriority(e.target.value)}
-              aria-label="Prioridade da atividade"
-              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-            >
-              <option value="">Todas as prioridades</option>
-              {PRIORITIES.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
-            <select
-              value={actResponsible}
-              onChange={(e) => setActResponsible(e.target.value)}
-              aria-label="Responsável pela atividade"
-              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-            >
-              <option value="">Todos os responsáveis</option>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.fullName}
-                </option>
-              ))}
-            </select>
-            <label className="flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 cursor-pointer select-none">
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <select
+                value={actWorkOrder}
+                onChange={(e) => setActWorkOrder(e.target.value)}
+                aria-label="Ordem de Trabalho da atividade"
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              >
+                <option value="">Todas as OTs</option>
+                {(workOrders ?? []).map((wo) => (
+                  <option key={wo.id} value={wo.id}>
+                    {wo.provisionalNumber} — {wo.title}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={actStatus}
+                onChange={(e) => setActStatus(e.target.value)}
+                aria-label="Status da atividade"
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              >
+                <option value="">Todos os status</option>
+                {ACTIVITY_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={actPriority}
+                onChange={(e) => setActPriority(e.target.value)}
+                aria-label="Prioridade da atividade"
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              >
+                <option value="">Todas as prioridades</option>
+                {PRIORITIES.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={actResponsible}
+                onChange={(e) => setActResponsible(e.target.value)}
+                aria-label="Responsável pela atividade"
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              >
+                <option value="">Todos os responsáveis</option>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <input
-                type="checkbox"
-                checked={actOnlyOverdue}
-                onChange={(e) => setActOnlyOverdue(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-[#0E5A6D] focus:ring-[#0E5A6D]"
+                type="date"
+                value={actDateFrom}
+                onChange={(e) => setActDateFrom(e.target.value)}
+                aria-label="Prazo inicial da atividade"
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
-              <span>Somente atrasadas</span>
-            </label>
+              <input
+                type="date"
+                value={actDateTo}
+                onChange={(e) => setActDateTo(e.target.value)}
+                aria-label="Prazo final da atividade"
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+              />
+              <label className="flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={actOnlyOverdue}
+                  onChange={(e) => setActOnlyOverdue(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-[#0E5A6D] focus:ring-[#0E5A6D]"
+                />
+                <span>Somente atrasadas</span>
+              </label>
+            </div>
           </div>
         )}
 

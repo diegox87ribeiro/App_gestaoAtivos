@@ -109,7 +109,7 @@ if (fs.existsSync(stylesXmlPath)) {
   }
 }
 
-// 4. Garante permissão de câmera no AndroidManifest.xml para captura de placas (OCR) e fotos de atividades
+// 4. Garante permissão de câmera e gravação em Downloads (Android <= 9) no AndroidManifest.xml
 const manifestXmlPath = path.join(androidDir, 'app', 'src', 'main', 'AndroidManifest.xml');
 if (fs.existsSync(manifestXmlPath)) {
   let manifest = fs.readFileSync(manifestXmlPath, 'utf8');
@@ -122,11 +122,110 @@ if (fs.existsSync(manifestXmlPath)) {
       '    <uses-feature android:name="android.hardware.camera" android:required="false" />'
     );
   }
+  if (!manifest.includes('android.permission.WRITE_EXTERNAL_STORAGE')) {
+    additions.push(
+      '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />'
+    );
+  }
   if (additions.length > 0 && manifest.includes('<application')) {
     manifest = manifest.replace('<application', `${additions.join('\n')}\n\n    <application`);
     fs.writeFileSync(manifestXmlPath, manifest, 'utf8');
-    console.log('Permissão de câmera adicionada ao AndroidManifest.xml.');
+    console.log('Permissões de câmera e armazenamento adicionadas ao AndroidManifest.xml.');
   }
+}
+
+// 5. Injeta ponte nativa MediaStore.Downloads (IMSAndroidDownloads) na MainActivity.java para salvar PDF/CSV/JSON diretamente na pasta Downloads pública (Android 10-15 sem popup de permissão)
+const mainActivityJavaPath = path.join(
+  androidDir,
+  'app',
+  'src',
+  'main',
+  'java',
+  'com',
+  'ims',
+  'industrial',
+  'MainActivity.java'
+);
+if (fs.existsSync(mainActivityJavaPath)) {
+  const mainActivitySource = `package com.ims.industrial;
+
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
+import com.getcapacitor.BridgeActivity;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import org.json.JSONObject;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (this.bridge != null && this.bridge.getWebView() != null) {
+            this.bridge.getWebView().addJavascriptInterface(new IMSDownloadsBridge(), "IMSAndroidDownloads");
+        }
+    }
+
+    public class IMSDownloadsBridge {
+        @JavascriptInterface
+        public String saveToDownloads(String base64Data, String fileName, String mimeType) {
+            JSONObject response = new JSONObject();
+            try {
+                byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
+                String safeName = fileName.replaceAll("[\\\\\\\\/:*?\\"<>|]", "_");
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, mimeType != null && !mimeType.isEmpty() ? mimeType : "application/octet-stream");
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    ContentResolver resolver = getContentResolver();
+                    Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) {
+                        throw new IllegalStateException("Falha ao criar arquivo em MediaStore.Downloads");
+                    }
+                    try (OutputStream out = resolver.openOutputStream(uri)) {
+                        if (out == null) {
+                            throw new IllegalStateException("Fluxo de saída indisponível");
+                        }
+                        out.write(bytes);
+                        out.flush();
+                    }
+                    response.put("ok", true);
+                    response.put("uri", uri.toString());
+                } else {
+                    File downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    if (!downloadsDir.exists()) {
+                        downloadsDir.mkdirs();
+                    }
+                    File outFile = new File(downloadsDir, safeName);
+                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                        fos.write(bytes);
+                        fos.flush();
+                    }
+                    response.put("ok", true);
+                    response.put("uri", Uri.fromFile(outFile).toString());
+                }
+            } catch (Exception e) {
+                try {
+                    response.put("ok", false);
+                    response.put("error", e.getMessage());
+                } catch (Exception ignored) {
+                }
+            }
+            return response.toString();
+        }
+    }
+}
+`;
+  fs.writeFileSync(mainActivityJavaPath, mainActivitySource, 'utf8');
+  console.log('Ponte nativa IMSAndroidDownloads (MediaStore.Downloads) configurada em MainActivity.java.');
 }
 
 console.log('Configuração Android do IMS concluída com sucesso.');

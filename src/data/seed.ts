@@ -128,6 +128,7 @@ export async function loadDemoData(
     } else if (!existingCodes.has(spec.code.toUpperCase())) {
       const record: Equipment = {
         ...makeBase(),
+        parentEquipmentId: null,
         ...spec,
         status: 'Ativo',
       };

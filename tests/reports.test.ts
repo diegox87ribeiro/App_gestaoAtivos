@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildActivitiesReportDataset,
+  buildActivityDetailCsvDataset,
   buildAuditHistoryReportDataset,
   buildCsvContent,
   buildEquipmentReportDataset,
@@ -8,7 +9,11 @@ import {
   escapeCsvField,
   sanitizeCsvCell,
 } from '../src/domain/reportFormatters';
-import type { Activity, AuditLog, Equipment, WorkOrder } from '../src/domain/types';
+import {
+  exportActivityDetailCsv,
+  exportActivityDetailPdf,
+} from '../src/services/reportExportService';
+import type { Activity, AuditLog, Equipment, Subactivity, WorkOrder } from '../src/domain/types';
 
 function makeBaseEntity(id: string) {
   return {
@@ -29,6 +34,7 @@ function makeBaseEntity(id: string) {
 function makeEquipment(overrides: Partial<Equipment> = {}): Equipment {
   return {
     ...makeBaseEntity('eq-1'),
+    parentEquipmentId: null,
     code: 'EQ-001',
     tag: '10000606',
     name: 'Prensa Hidráulica 01',
@@ -269,5 +275,174 @@ describe('reportFormatters — IMS operational report datasets', () => {
       { label: 'Status', value: '1' },
       { label: 'Exclusões', value: '0' },
     ]);
+  });
+
+  it('enriches activities report dataset with optional subactivity summary and photo counts', () => {
+    const wo = makeWorkOrder({ id: 'wo-1', provisionalNumber: 'OT-2026-0001' });
+    const acts = [makeActivity({ id: 'a1', status: 'Em andamento', plannedDeadline: '2026-02-20' })];
+
+    const dataset = buildActivitiesReportDataset(
+      acts,
+      new Map([[wo.id, wo]]),
+      new Map([['u-1', 'Ana Costa']]),
+      new Map([['a1', 'EQ-001 (10000606)']]),
+      {
+        subactivitySummaryByActivity: new Map([['a1', '1/2']]),
+        photoCounts: { a1: 4 },
+        appliedFilters: [{ label: 'OT', value: 'OT-2026-0001' }],
+        now: new Date('2026-02-10T12:00:00.000Z'),
+      },
+    );
+
+    expect(dataset.headers).toContain('Subatividades');
+    expect(dataset.headers).toContain('Fotos');
+    const subIdx = dataset.headers.indexOf('Subatividades');
+    const photoIdx = dataset.headers.indexOf('Fotos');
+    expect(dataset.rows[0][subIdx]).toBe('1/2');
+    expect(dataset.rows[0][photoIdx]).toBe('4');
+    expect(dataset.appliedFilters).toEqual([{ label: 'OT', value: 'OT-2026-0001' }]);
+  });
+
+  it('builds single activity detail CSV dataset with parent activity and subactivity rows', () => {
+    const wo = makeWorkOrder({ id: 'wo-1', provisionalNumber: 'OT-2026-0009' });
+    const eq = makeEquipment({ id: 'eq-1', code: 'MQ-001', tag: '10000606' });
+    const act = makeActivity({
+      id: 'act-9',
+      workOrderId: wo.id,
+      title: 'Calibrar sensor de segurança',
+      description: 'Validar distância de atuação da cortina de luz',
+      status: 'Em andamento',
+      progress: 60,
+      plannedDeadline: '2026-02-05',
+    });
+    const subactivities: Subactivity[] = [
+      {
+        ...makeBaseEntity('sub-1'),
+        activityId: act.id,
+        title: 'Conferir alinhamento óptico',
+        description: 'Verificar LED verde',
+        responsibleId: 'u-1',
+        status: 'Concluída',
+        progress: 100,
+        plannedDeadline: '2026-02-04',
+      },
+      {
+        ...makeBaseEntity('sub-2'),
+        activityId: act.id,
+        title: 'Testar intertravamento de parada',
+        description: '',
+        responsibleId: 'u-2',
+        status: 'Pendente',
+        progress: 20,
+        plannedDeadline: '2026-02-05',
+      },
+    ];
+
+    const dataset = buildActivityDetailCsvDataset({
+      activity: act,
+      workOrder: wo,
+      linkedEquipment: [eq],
+      subactivities,
+      userNameMap: new Map([
+        ['u-1', 'Carlos Silva'],
+        ['u-2', 'Maria Souza'],
+      ]),
+      photoCount: 2,
+      now: new Date('2026-02-10T12:00:00.000Z'),
+    });
+
+    expect(dataset.fileBaseName).toMatch(/^ims-atividade-OT-2026-0009-/);
+    expect(dataset.rows).toHaveLength(3);
+    expect(dataset.rows[0][0]).toBe('Atividade');
+    expect(dataset.rows[0][1]).toBe('OT-2026-0009');
+    expect(dataset.rows[0][2]).toBe('Calibrar sensor de segurança');
+    expect(dataset.rows[0][8]).toBe('MQ-001 (10000606)');
+    expect(dataset.rows[0][11]).toBe('Atrasada');
+    expect(dataset.rows[0][14]).toBe('2');
+    expect(dataset.rows[1][0]).toBe('Subatividade');
+    expect(dataset.rows[1][2]).toBe('Conferir alinhamento óptico');
+    expect(dataset.rows[1][11]).toBe('Concluída');
+    expect(dataset.rows[2][0]).toBe('Subatividade');
+    expect(dataset.rows[2][7]).toBe('Maria Souza');
+  });
+});
+
+describe('reportExportService — Activity PDF & CSV saved to Downloads', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('saves activity detail CSV and PDF directly to Downloads via Android MediaStore bridge', async () => {
+    const savedCalls: Array<{ base64: string; fileName: string; mimeType: string }> = [];
+    vi.stubGlobal('window', {
+      IMSAndroidDownloads: {
+        saveToDownloads: (base64: string, fileName: string, mimeType: string) => {
+          savedCalls.push({ base64, fileName, mimeType });
+          return JSON.stringify({ ok: true, uri: `content://downloads/${fileName}` });
+        },
+      },
+    });
+
+    const wo = makeWorkOrder({ id: 'wo-1', provisionalNumber: 'OT-2026-0042' });
+    const eq = makeEquipment({ id: 'eq-1', code: 'MQ-042', tag: '10000606' });
+    const act = makeActivity({
+      id: 'act-42',
+      workOrderId: wo.id,
+      title: 'Inspeção térmica do inversor',
+      description: 'Medir temperatura dos bornes sob carga nominal',
+    });
+    const sub: Subactivity = {
+      ...makeBaseEntity('sub-42'),
+      activityId: act.id,
+      title: 'Registrar termografia do barramento',
+      description: 'Limite máximo 65°C',
+      responsibleId: 'u-1',
+      status: 'Concluída',
+      progress: 100,
+      plannedDeadline: '2026-02-05',
+    };
+    const userNameMap = new Map([['u-1', 'Eng. Roberto']]);
+
+    const csvResult = await exportActivityDetailCsv({
+      activity: act,
+      workOrder: wo,
+      linkedEquipment: [eq],
+      subactivities: [sub],
+      userNameMap,
+      photoCount: 1,
+    });
+
+    expect(csvResult.fileName).toMatch(/^ims-atividade-OT-2026-0042-.*\.csv$/);
+    expect(csvResult.rowCount).toBe(2);
+    expect(csvResult.savedLocation).toBe('pasta Downloads do Android');
+
+    const pdfResult = await exportActivityDetailPdf(
+      {
+        activity: act,
+        workOrder: wo,
+        linkedEquipment: [eq],
+        subactivities: [sub],
+        attachments: [],
+        auditHistory: [],
+        userNameMap,
+      },
+      { emittedBy: 'Eng. Roberto', role: 'Administrador' },
+    );
+
+    expect(pdfResult.fileName).toMatch(/^ims-atividade-OT-2026-0042-.*\.pdf$/);
+    expect(pdfResult.savedLocation).toBe('pasta Downloads do Android');
+
+    expect(savedCalls).toHaveLength(2);
+    expect(savedCalls[0].mimeType).toContain('text/csv');
+    const decodedCsv = Buffer.from(savedCalls[0].base64, 'base64').toString('utf-8');
+    expect(decodedCsv.startsWith('\uFEFF')).toBe(true);
+    expect(decodedCsv).toContain('Inspeção térmica do inversor');
+    expect(decodedCsv).toContain('Registrar termografia do barramento');
+
+    expect(savedCalls[1].mimeType).toBe('application/pdf');
+    const decodedPdfHeader = Buffer.from(savedCalls[1].base64, 'base64')
+      .subarray(0, 5)
+      .toString('ascii');
+    expect(decodedPdfHeader).toBe('%PDF-');
   });
 });
