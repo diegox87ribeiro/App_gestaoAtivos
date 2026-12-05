@@ -174,7 +174,7 @@ export const AuthScreen: React.FC = () => {
                 Industrial Management System
               </h1>
               <p className="text-xs text-slate-500">
-                Etapa 1 · Fundação Offline-First ({APP_VERSION})
+                Gestão Industrial Offline-First · v{APP_VERSION}
               </p>
             </div>
           </div>

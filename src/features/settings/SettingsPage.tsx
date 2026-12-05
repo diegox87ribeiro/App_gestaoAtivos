@@ -27,6 +27,7 @@ import {
 import { hasPermission } from '../../domain/permissions';
 import { formatDateTimeBR } from '../../domain/rules';
 import { PWAInstallButton } from '../../pwa/PWAInstallButton';
+import { checkForAppUpdate } from '../../pwa/registerSW';
 import { authProvider, LOCAL_LOGIN_DISCLAIMER } from '../../services/AuthProvider';
 import {
   exportFullBackup,
@@ -103,6 +104,24 @@ export const SettingsPage: React.FC = () => {
       );
     } catch {
       showToast('Não foi possível consultar a API de armazenamento.', 'error');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleCheckAppUpdate = async () => {
+    setBusyAction('app-update');
+    try {
+      const result = await checkForAppUpdate();
+      if (result.status === 'updated') {
+        showToast('Nova versão aplicada. Recarregando aplicativo...', 'success');
+      } else if (result.status === 'offline') {
+        showToast('Sem conexão para verificar atualizações no momento.', 'info');
+      } else {
+        showToast(`O IMS já está na versão mais recente (v${APP_VERSION}).`, 'success');
+      }
+    } catch {
+      showToast('Não foi possível verificar atualizações agora.', 'error');
     } finally {
       setBusyAction(null);
     }
@@ -421,9 +440,26 @@ export const SettingsPage: React.FC = () => {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Dados do dispositivo */}
         <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-slate-900">Dados do dispositivo</h2>
-            <PWAInstallButton compact />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCheckAppUpdate()}
+                disabled={busyAction === 'app-update'}
+                data-testid="settings-check-update-btn"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${busyAction === 'app-update' ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {busyAction === 'app-update' ? 'Verificando...' : 'Verificar atualização'}
+                </span>
+              </button>
+              <PWAInstallButton compact />
+            </div>
           </div>
           <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
             <div>
@@ -434,7 +470,7 @@ export const SettingsPage: React.FC = () => {
             </div>
             <div>
               <dt className="text-xs text-slate-500">Versão do aplicativo</dt>
-              <dd className="mt-0.5 font-mono font-medium text-slate-900">{APP_VERSION}</dd>
+              <dd className="mt-0.5 font-mono font-medium text-slate-900">v{APP_VERSION}</dd>
             </div>
             <div>
               <dt className="text-xs text-slate-500">Versão do esquema local</dt>

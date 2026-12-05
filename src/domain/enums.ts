@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.0.0-fase1';
+export const APP_VERSION = '2.1.0';
 export const LOCAL_SCHEMA_VERSION = 4;
 export const PBKDF2_ITERATIONS = 210_000;
 export const DEFAULT_SESSION_EXPIRATION_HOURS = 12;

@@ -17,7 +17,8 @@ export default defineConfig(() => {
           id: '/',
           name: 'IMS — Industrial Management System',
           short_name: 'IMS',
-          description: 'Plataforma offline-first de gestão técnica industrial (Etapa 1).',
+          description:
+            'Plataforma offline-first de gestão técnica industrial com sub-ativos, Code 128, backup e relatórios PDF/CSV.',
           theme_color: '#0E5A6D',
           background_color: '#F8FAFC',
           display: 'standalone',
