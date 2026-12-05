@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, Edit3, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { ReportExportActions } from '../../components/shared/ReportExportActions';
 import { EmptyState, LoadingState } from '../../components/ui/EmptyState';
 import { ConfirmDeleteModal } from '../../components/ui/Modal';
 import {
@@ -24,6 +25,10 @@ import {
 } from '../../domain/rules';
 import type { Activity } from '../../domain/types';
 import { useUserDirectory, useWorkOrderDetail } from '../../services/queries';
+import {
+  emitterFromSession,
+  exportWorkOrderDetailPdf,
+} from '../../services/reportExportService';
 import {
   WorkOrderCompletionBlockedError,
   workOrderService,
@@ -129,6 +134,23 @@ export const WorkOrderDetailPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <ReportExportActions
+            testIdPrefix="work-order-detail-export"
+            pdfLabel="Relatório PDF"
+            onExportPdf={() => {
+              const res = exportWorkOrderDetailPdf(
+                {
+                  workOrder,
+                  activities,
+                  computedProgress,
+                  auditHistory,
+                  userNameMap,
+                },
+                emitterFromSession(session),
+              );
+              showToast(`Relatório da OT ${res.fileName} emitido em PDF.`, 'success');
+            }}
+          />
           {canCreateActivity && (
             <Link
               to={`/activities/new?workOrderId=${encodeURIComponent(workOrder.id)}`}

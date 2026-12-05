@@ -13,6 +13,7 @@ import { EquipmentDetailPage } from '../features/equipment/EquipmentDetailPage';
 import { EquipmentFormPage } from '../features/equipment/EquipmentFormPage';
 import { EquipmentListPage } from '../features/equipment/EquipmentListPage';
 import { HistoryPage } from '../features/history/HistoryPage';
+import { ReportsPage } from '../features/reports/ReportsPage';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { SyncCenterPage } from '../features/sync/SyncCenterPage';
 import { TeamsAndRolesPage } from '../features/teams/TeamsAndRolesPage';
@@ -126,6 +127,9 @@ export const AppRoutes: React.FC = () => {
             </RequirePermission>
           }
         />
+
+        {/* Relatórios PDF / CSV */}
+        <Route path="/reports" element={<ReportsPage />} />
 
         {/* Equipes e Perfis */}
         <Route

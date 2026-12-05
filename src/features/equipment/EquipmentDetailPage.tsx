@@ -8,6 +8,7 @@ import {
   type OcrCapturePayload,
 } from '../../components/shared/EquipmentOcrModal';
 import { PhotoGallerySection } from '../../components/shared/PhotoGallerySection';
+import { ReportExportActions } from '../../components/shared/ReportExportActions';
 import { EmptyState, LoadingState } from '../../components/ui/EmptyState';
 import { ConfirmDeleteModal } from '../../components/ui/Modal';
 import {
@@ -31,6 +32,10 @@ import {
   useEquipmentDetail,
   useUserDirectory,
 } from '../../services/queries';
+import {
+  emitterFromSession,
+  exportEquipmentDetailPdf,
+} from '../../services/reportExportService';
 
 export const EquipmentDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -135,6 +140,24 @@ export const EquipmentDetailPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <ReportExportActions
+            testIdPrefix="equipment-detail-export"
+            pdfLabel="Ficha PDF"
+            onExportPdf={() => {
+              const res = exportEquipmentDetailPdf(
+                {
+                  equipment,
+                  relatedWorkOrders,
+                  relatedActivities,
+                  attachments: attachments ?? [],
+                  auditHistory,
+                  userNameMap,
+                },
+                emitterFromSession(session),
+              );
+              showToast(`Ficha técnica ${res.fileName} emitida em PDF.`, 'success');
+            }}
+          />
           {canEdit && (
             <Link
               to={`/equipment/${equipment.id}/edit`}

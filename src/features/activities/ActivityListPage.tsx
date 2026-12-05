@@ -2,11 +2,13 @@ import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Camera, Plus } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { ReportExportActions } from '../../components/shared/ReportExportActions';
 import { EmptyState, LoadingState } from '../../components/ui/EmptyState';
 import { ActivityStatusText, PriorityText } from '../../components/ui/StatusDisplay';
 import { useToast } from '../../components/ui/ToastProvider';
 import { ACTIVITY_STATUSES, type ActivityStatus } from '../../domain/enums';
 import { hasPermission } from '../../domain/permissions';
+import { buildActivitiesReportDataset } from '../../domain/reportFormatters';
 import {
   formatDateBR,
   isActivityDueSoon,
@@ -21,6 +23,11 @@ import {
   useUserDirectory,
   useWorkOrderList,
 } from '../../services/queries';
+import {
+  emitterFromSession,
+  exportTableToCsv,
+  exportTableToPdf,
+} from '../../services/reportExportService';
 
 export const ActivityListPage: React.FC = () => {
   const { session } = useAuth();
@@ -132,15 +139,58 @@ export const ActivityListPage: React.FC = () => {
           </p>
         </div>
 
-        {canCreate && (
-          <Link
-            to="/activities/new"
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#0E5A6D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4A5B] whitespace-nowrap"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Nova atividade</span>
-          </Link>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <ReportExportActions
+            testIdPrefix="activities-export"
+            disabled={filtered.length === 0}
+            onExportCsv={() => {
+              const eqLabels = new Map<string, string>();
+              for (const [actId, eqIds] of eqIdsByActivity.entries()) {
+                eqLabels.set(
+                  actId,
+                  eqIds
+                    .map((id) => {
+                      const eq = eqMap.get(id);
+                      return eq ? eq.tag || eq.code : '';
+                    })
+                    .filter(Boolean)
+                    .join(', '),
+                );
+              }
+              const ds = buildActivitiesReportDataset(filtered, woMap, userMap, eqLabels);
+              const res = exportTableToCsv(ds);
+              showToast(`CSV ${res.fileName} exportado (${res.rowCount} atividade(s)).`, 'success');
+            }}
+            onExportPdf={() => {
+              const eqLabels = new Map<string, string>();
+              for (const [actId, eqIds] of eqIdsByActivity.entries()) {
+                eqLabels.set(
+                  actId,
+                  eqIds
+                    .map((id) => {
+                      const eq = eqMap.get(id);
+                      return eq ? eq.tag || eq.code : '';
+                    })
+                    .filter(Boolean)
+                    .join(', '),
+                );
+              }
+              const ds = buildActivitiesReportDataset(filtered, woMap, userMap, eqLabels);
+              const res = exportTableToPdf(ds, emitterFromSession(session));
+              showToast(`PDF ${res.fileName} emitido com sucesso.`, 'success');
+            }}
+          />
+
+          {canCreate && (
+            <Link
+              to="/activities/new"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#0E5A6D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4A5B] whitespace-nowrap"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Nova atividade</span>
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* Filtros */}

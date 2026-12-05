@@ -6,14 +6,21 @@ import {
   EquipmentOcrModal,
   type OcrCapturePayload,
 } from '../../components/shared/EquipmentOcrModal';
+import { ReportExportActions } from '../../components/shared/ReportExportActions';
 import { EmptyState, LoadingState } from '../../components/ui/EmptyState';
 import { EquipmentStatusText } from '../../components/ui/StatusDisplay';
 import { useToast } from '../../components/ui/ToastProvider';
 import { EQUIPMENT_STATUSES } from '../../domain/enums';
 import { hasPermission } from '../../domain/permissions';
+import { buildEquipmentReportDataset } from '../../domain/reportFormatters';
 import type { Equipment } from '../../domain/types';
 import { attachmentService } from '../../services/AttachmentService';
 import { useAttachmentCounts, useEquipmentList } from '../../services/queries';
+import {
+  emitterFromSession,
+  exportTableToCsv,
+  exportTableToPdf,
+} from '../../services/reportExportService';
 
 type SortKey = 'code' | 'name' | 'productionLine' | 'status';
 
@@ -146,6 +153,37 @@ export const EquipmentListPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <ReportExportActions
+            testIdPrefix="equipment-list-export"
+            disabled={filtered.length === 0}
+            onExportCsv={() => {
+              const filters: Array<{ label: string; value: string }> = [];
+              if (search.trim()) filters.push({ label: 'Busca', value: search.trim() });
+              if (lineFilter) filters.push({ label: 'Linha', value: lineFilter });
+              if (sectorFilter) filters.push({ label: 'Setor', value: sectorFilter });
+              if (statusFilter) filters.push({ label: 'Status', value: statusFilter });
+              const ds = buildEquipmentReportDataset(filtered, {
+                appliedFilters: filters,
+                photoCounts: photoCounts ?? {},
+              });
+              const res = exportTableToCsv(ds);
+              showToast(`CSV ${res.fileName} exportado (${res.rowCount} equipamento(s)).`, 'success');
+            }}
+            onExportPdf={() => {
+              const filters: Array<{ label: string; value: string }> = [];
+              if (search.trim()) filters.push({ label: 'Busca', value: search.trim() });
+              if (lineFilter) filters.push({ label: 'Linha', value: lineFilter });
+              if (sectorFilter) filters.push({ label: 'Setor', value: sectorFilter });
+              if (statusFilter) filters.push({ label: 'Status', value: statusFilter });
+              const ds = buildEquipmentReportDataset(filtered, {
+                appliedFilters: filters,
+                photoCounts: photoCounts ?? {},
+              });
+              const res = exportTableToPdf(ds, emitterFromSession(session));
+              showToast(`PDF ${res.fileName} emitido com sucesso.`, 'success');
+            }}
+          />
+
           <button
             type="button"
             onClick={() => setOcrOpen(true)}

@@ -253,6 +253,7 @@ export const ACTIVE_MODULES: readonly NavModuleDefinition[] = [
   { id: 'activities', label: 'Atividades', path: '/activities', enabled: true, permissionModule: 'activities' },
   { id: 'workflow', label: 'Workflow', path: '/workflow', enabled: true, permissionModule: 'activities' },
   { id: 'approvals', label: 'Aprovações', path: '/approvals', enabled: true, permissionModule: 'approvals' },
+  { id: 'reports', label: 'Relatórios', path: '/reports', enabled: true, permissionModule: 'dashboard' },
   { id: 'teams', label: 'Equipes e perfis', path: '/teams', enabled: true, permissionModule: 'teams' },
   { id: 'sync', label: 'Sincronização', path: '/sync', enabled: true, permissionModule: 'sync' },
   { id: 'history', label: 'Histórico', path: '/history', enabled: true, permissionModule: 'history' },
@@ -266,6 +267,5 @@ export const FUTURE_MODULES: readonly NavModuleDefinition[] = [
   { id: 'materials', label: 'Materiais e estoque', enabled: false, stageLabel: 'Fase 4' },
   { id: 'purchases', label: 'Compras e PO', enabled: false, stageLabel: 'Fase 4' },
   { id: 'machine-programs', label: 'Programação de máquinas', enabled: false, stageLabel: 'Fase 5' },
-  { id: 'reports', label: 'Relatórios e indicadores', enabled: false, stageLabel: 'Fase 6' },
   { id: 'export-integration', label: 'Exportação e integração', enabled: false, stageLabel: 'Fase 6' },
 ] as const;

@@ -2,14 +2,17 @@ import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { ReportExportActions } from '../../components/shared/ReportExportActions';
 import { EmptyState, LoadingState } from '../../components/ui/EmptyState';
 import { PriorityText, WorkOrderStatusText } from '../../components/ui/StatusDisplay';
+import { useToast } from '../../components/ui/ToastProvider';
 import {
   INTERVENTION_TYPES,
   PRIORITIES,
   WORK_ORDER_STATUSES,
 } from '../../domain/enums';
 import { hasPermission } from '../../domain/permissions';
+import { buildWorkOrdersReportDataset } from '../../domain/reportFormatters';
 import {
   computeWorkOrderProgress,
   formatDateBR,
@@ -20,9 +23,15 @@ import {
   useUserDirectory,
   useWorkOrderList,
 } from '../../services/queries';
+import {
+  emitterFromSession,
+  exportTableToCsv,
+  exportTableToPdf,
+} from '../../services/reportExportService';
 
 export const WorkOrderListPage: React.FC = () => {
   const { session } = useAuth();
+  const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [statusFilter, setStatusFilter] = useState(searchParams.get('status') ?? '');
@@ -116,15 +125,56 @@ export const WorkOrderListPage: React.FC = () => {
           </p>
         </div>
 
-        {canCreate && (
-          <Link
-            to="/work-orders/new"
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#0E5A6D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4A5B] whitespace-nowrap"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Nova OT</span>
-          </Link>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <ReportExportActions
+            testIdPrefix="work-orders-export"
+            disabled={filtered.length === 0}
+            onExportCsv={() => {
+              const filters: Array<{ label: string; value: string }> = [];
+              if (statusFilter) filters.push({ label: 'Status', value: statusFilter });
+              if (priorityFilter) filters.push({ label: 'Prioridade', value: priorityFilter });
+              if (typeFilter) filters.push({ label: 'Tipo', value: typeFilter });
+              if (responsibleFilter) {
+                filters.push({
+                  label: 'Responsável',
+                  value: userNameMap.get(responsibleFilter) ?? responsibleFilter,
+                });
+              }
+              const ds = buildWorkOrdersReportDataset(filtered, activities, userNameMap, {
+                appliedFilters: filters,
+              });
+              const res = exportTableToCsv(ds);
+              showToast(`CSV ${res.fileName} exportado (${res.rowCount} OT(s)).`, 'success');
+            }}
+            onExportPdf={() => {
+              const filters: Array<{ label: string; value: string }> = [];
+              if (statusFilter) filters.push({ label: 'Status', value: statusFilter });
+              if (priorityFilter) filters.push({ label: 'Prioridade', value: priorityFilter });
+              if (typeFilter) filters.push({ label: 'Tipo', value: typeFilter });
+              if (responsibleFilter) {
+                filters.push({
+                  label: 'Responsável',
+                  value: userNameMap.get(responsibleFilter) ?? responsibleFilter,
+                });
+              }
+              const ds = buildWorkOrdersReportDataset(filtered, activities, userNameMap, {
+                appliedFilters: filters,
+              });
+              const res = exportTableToPdf(ds, emitterFromSession(session));
+              showToast(`PDF ${res.fileName} emitido com sucesso.`, 'success');
+            }}
+          />
+
+          {canCreate && (
+            <Link
+              to="/work-orders/new"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#0E5A6D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4A5B] whitespace-nowrap"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Nova OT</span>
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* Filtros */}

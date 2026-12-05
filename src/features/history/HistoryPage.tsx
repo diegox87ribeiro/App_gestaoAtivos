@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Eye } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { ReportExportActions } from '../../components/shared/ReportExportActions';
 import { EmptyState, LoadingState } from '../../components/ui/EmptyState';
 import { Modal } from '../../components/ui/Modal';
+import { useToast } from '../../components/ui/ToastProvider';
 import {
   AUDIT_OPERATIONS,
   ENTITY_LABELS,
@@ -11,9 +13,15 @@ import {
   type AuditOperation,
   type EntityType,
 } from '../../domain/enums';
+import { buildAuditHistoryReportDataset } from '../../domain/reportFormatters';
 import { formatDateTimeBR } from '../../domain/rules';
 import type { AuditLog } from '../../domain/types';
 import { useAuditLogs, useUserDirectory } from '../../services/queries';
+import {
+  emitterFromSession,
+  exportTableToCsv,
+  exportTableToPdf,
+} from '../../services/reportExportService';
 
 function parseAuditSnapshot(raw: string | null): Record<string, unknown> | null {
   if (!raw) return null;
@@ -37,6 +45,7 @@ function formatAuditValue(val: unknown): string {
 
 export const HistoryPage: React.FC = () => {
   const { session } = useAuth();
+  const { showToast } = useToast();
   const [entityFilter, setEntityFilter] = useState<EntityType | ''>('');
   const [userFilter, setUserFilter] = useState('');
   const [operationFilter, setOperationFilter] = useState<AuditOperation | ''>('');
@@ -74,14 +83,31 @@ export const HistoryPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight text-slate-900">
-          Histórico e Auditoria
-        </h1>
-        <p className="mt-0.5 text-sm text-slate-600">
-          Registro cronológico somente leitura de todas as operações gravadas no dispositivo
-          ({logs.length} evento(s)). Sem edição ou exclusão.
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+            Histórico e Auditoria
+          </h1>
+          <p className="mt-0.5 text-sm text-slate-600">
+            Registro cronológico somente leitura de todas as operações gravadas no dispositivo
+            ({logs.length} evento(s)). Sem edição ou exclusão.
+          </p>
+        </div>
+
+        <ReportExportActions
+          testIdPrefix="history-export"
+          disabled={logs.length === 0}
+          onExportCsv={() => {
+            const ds = buildAuditHistoryReportDataset(logs, userNameMap);
+            const res = exportTableToCsv(ds);
+            showToast(`CSV ${res.fileName} exportado (${res.rowCount} evento(s)).`, 'success');
+          }}
+          onExportPdf={() => {
+            const ds = buildAuditHistoryReportDataset(logs, userNameMap);
+            const res = exportTableToPdf(ds, emitterFromSession(session));
+            showToast(`PDF ${res.fileName} emitido com sucesso.`, 'success');
+          }}
+        />
       </div>
 
       {/* Filtros */}
